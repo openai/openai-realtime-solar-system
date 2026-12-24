@@ -60,7 +60,7 @@ test("a preamble and two tools update the scene together and request one answer"
       item: {
         type: "function_call_output",
         call_id,
-        output: JSON.stringify({ success: true }),
+        output: JSON.stringify({ status: "requested" }),
       },
     })),
     followUp,
@@ -273,8 +273,8 @@ test("invalid coordinates never reach the model or the scene", async (t) => {
 
 test("camera tools only accept arguments supported by the hosted scene", async () => {
   const { scenes, events } = await run([
-    call("venus", "focus_planet", { planet: "Venus" }),
-    call("uranus", "focus_planet", { planet: "Uranus" }),
+    call("nonplanet", "focus_planet", { planet: "Io" }),
+    call("unknown", "focus_planet", { planet: "Ceres" }),
     call("extra", "focus_planet", { planet: "Earth", unexpected: true }),
     call("earth", "focus_planet", { planet: "Earth" }),
   ]);
@@ -303,4 +303,48 @@ test("pie charts reject duplicate labels, zero totals and overflow while bar cha
     call("valid", "display_data", bar),
   ]);
   assert.deepEqual(scenes, [[{ name: "display_data", chart: bar }]]);
+});
+
+test("Venus and Uranus have app-provided camera views", async () => {
+  for (const planet of ["Venus", "Uranus"]) {
+    const { scenes } = await run([call("body", "focus_planet", { planet })]);
+    assert.deepEqual(scenes, [[{ name: "focus_planet", planet }]]);
+  }
+});
+
+test("a cancelled chart and ISS batch never acknowledges a discarded chart in either order", async (t) => {
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ latitude: 1, longitude: 2 }),
+  );
+  const chart = call("chart", "display_data", {
+    title: "Sizes",
+    chart: "bar",
+    data: [{ label: "Io", value: "1" }],
+  });
+  const iss = call("position", "get_iss_position");
+  for (const output of [
+    [chart, iss],
+    [iss, chart],
+  ]) {
+    const tools = session();
+    const pending = tools.handleResponse({ status: "completed", output });
+    assert.deepEqual(tools.events, []);
+    tools.cancel();
+    await pending;
+    assert.deepEqual(tools.scenes, []);
+    assert.deepEqual(tools.events, []);
+  }
+});
+
+test("conflicting camera results identify which request was skipped", async () => {
+  const { scenes, events } = await run([
+    call("moon", "show_moons", { moons: ["Io"] }),
+    call("reset", "reset_camera"),
+  ]);
+  assert.deepEqual(scenes, [[{ name: "reset_camera" }]]);
+  assert.equal(events[0].type, "conversation.item.create");
+  assert.deepEqual(JSON.parse(events[0].item.output), {
+    skipped: true,
+    requestedView: "reset_camera",
+  });
 });

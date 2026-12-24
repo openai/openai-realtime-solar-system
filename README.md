@@ -50,6 +50,8 @@ The first visit downloads a large Spline scene. Microphone access requires local
 
 Click the Wi-Fi icon and grant microphone access. When the icon turns green, start talking. The microphone button stops and resumes capture. Click the Wi-Fi icon again to cancel a pending connection or disconnect.
 
+After a pointer click, Space and Enter control the scene. Use Tab to focus a button and Space or Enter to activate it with the keyboard.
+
 ## Development checks
 
 Use TypeScript and ES modules for application code, tests, and scripts. Keep the Tailwind plugin in `postcss.config.json` so both Turbopack and Webpack can load it.
@@ -65,6 +67,13 @@ npm run build
 
 `npm run lint` checks formatting, lint rules, and import order with Biome. Use `npm run format` to apply formatting or `npm run lint -- --write` to apply all safe fixes.
 
+The Node.js 26 job also runs Chromium tests against the production build. These use two local WebRTC peers and a synthetic microphone. They check that camera shortcuts leave a muted call silent and that a failed scene or chart download leaves the call usable. To run them after `npm run build`, use the following commands.
+
+```bash
+npx playwright install --with-deps --only-shell chromium
+npm run test:browser
+```
+
 ## Demo flow
 
 **Make sure there is no background noise or echo when you talk to the model, as this may cause interruptions.**
@@ -73,11 +82,11 @@ The demo is configured with instructions prompting the model to answer any quest
 
 ### Configured interactions
 
-🪐 Asking about a **specific planet** or clicking it in the scene moves the camera to that object. The hosted Spline scene supports the Sun, Earth, Mercury, Mars, Jupiter, Saturn, Neptune, and Pluto. The guide can discuss Venus and Uranus without moving the camera. Their animations reference missing camera states in the hosted scene, so Spline logs two `Missing property` messages on load.
+🪐 Asking about a **specific planet** or clicking it in the scene moves the camera to that object. The demo can focus on the Sun, all eight planets, and Pluto. The app positions the camera directly for Venus and Uranus. The hosted scene still logs two `Missing property` messages because it lacks those camera states.
 
 🌕 Try “Zoom in on Jupiter’s **moons**” to see Io, Europa, Ganymede, and Callisto together. Then say “Zoom in on Europa” for a close-up. Asking for Pluto’s moons frames Pluto and reveals its five moons.
 
-📊 Asking about **data** can display a bar or pie chart. Use the close button, D, or Escape to dismiss the chart.
+📊 Asking about **data** can display a bar or pie chart. If the chart fails to load, the panel lists the values. Use the close button, D, or Escape to dismiss the chart.
 
 🛰️ Asking about the position of the **ISS** will result in the ISS position being fetched and the ISS being displayed in the spline scene with the corresponding animation.
 
@@ -106,7 +115,7 @@ Here is an example flow that showcases the different interactions:
 
 - Change the [model, voice, instructions and tools](lib/config.ts) or adjust [reasoning effort](https://developers.openai.com/api/docs/guides/realtime-models-prompting/) in [the session route](app/api/session/route.ts).
 - For a different [Spline scene](https://docs.spline.design/doc), edit the scene URL in [components/scene.tsx](components/scene.tsx). Configure `mouseDown` triggers for its objects and update the supported names in [lib/constants.ts](lib/constants.ts).
-- When adding tools, update [the argument validation and tool results](lib/realtime-tools.ts) and [the scene actions](components/scene.tsx) together.
+- When adding tools, update [the argument validation and tool results](lib/realtime-tools.ts) and [camera controls](lib/scene-camera.ts) together. The framing distances and camera switch events are specific to this Spline scene.
 
 ## License
 

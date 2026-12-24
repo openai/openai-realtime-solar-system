@@ -1,139 +1,98 @@
 import Spline from "@splinetool/react-spline";
 import type { Application } from "@splinetool/runtime";
-import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { type Dispatch, useEffect, useMemo, useState } from "react";
+import ChartPanel from "@/components/charts/panel";
+import ViewBoundary from "@/components/view-boundary";
+import { createCameraController } from "@/lib/scene-camera";
+import type { SceneView, ViewUpdate } from "@/lib/scene-view";
 import "./scene.css";
-import dynamic from "next/dynamic";
-import { focusJupiterMoon, moonView } from "@/lib/moon-view";
-import type { ChartData, SceneAction } from "@/lib/realtime-tools";
 
-const Chart = dynamic(() => import("@/components/charts/chart"), {
-  ssr: false,
-});
+function SolarCanvas({ camera }: Pick<SceneView, "camera">) {
+  const [spline, setSpline] = useState<Application | null>(null);
+  const controller = useMemo(
+    () => spline && createCameraController(spline),
+    [spline],
+  );
+  useEffect(() => controller?.apply(camera), [camera, controller]);
 
-interface SceneProps {
-  actions: SceneAction[];
+  return (
+    <Spline
+      scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
+      onLoad={setSpline}
+    />
+  );
 }
 
-const Scene: React.FC<SceneProps> = ({ actions }) => {
-  const [spline, setSpline] = useState<Application | null>(null);
-  const currentCamera = useRef("main");
-  const shownMoons = useRef(new Set<string>());
-  const [chart, setChart] = useState<ChartData>();
-
+export default function Scene({
+  view,
+  dispatch,
+}: {
+  view: SceneView;
+  dispatch: Dispatch<ViewUpdate>;
+}) {
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const handleKey = (event: KeyboardEvent) => {
+      const key = event.code;
+      if (!["KeyM", "Space", "Enter", "KeyD", "Escape"].includes(key)) return;
+      // Spline listens globally. Keep native button activation and camera
+      // shortcuts mutually exclusive, even when a button has keyboard focus.
+      event.stopPropagation();
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing)
+        return;
       if (
-        event.code === "KeyD" ||
-        event.key === "Escape" ||
-        event.code === "Space"
-      ) {
-        setChart(undefined);
+        event.target instanceof Element &&
+        event.target.closest(
+          "button, a, input, textarea, select, [contenteditable]",
+        ) &&
+        key !== "Escape"
+      )
+        return;
+      event.preventDefault();
+      if (event.repeat) return;
+      switch (key) {
+        case "KeyM":
+          dispatch([{ name: "show_orbit" }]);
+          break;
+        case "Space":
+          dispatch([{ name: "reset_camera" }]);
+          break;
+        case "Enter":
+          dispatch("main_camera");
+          break;
+        default:
+          dispatch("dismiss_chart");
       }
-      if (event.code === "KeyM") currentCamera.current = "high_level";
-      if (event.code === "Enter") currentCamera.current = "main";
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  useEffect(() => {
-    const display = actions.findLast(
-      (action) => action.name === "display_data",
-    );
-    setChart(display?.chart);
-  }, [actions]);
-
-  // Spline loads asynchronously. Apply the latest actions once the scene is ready.
-  useEffect(() => {
-    if (!spline || !actions.length) return;
-    let cancelled = false;
-    let cancelCloseUp: (() => void) | undefined;
-
-    function triggerAnimation(objectName: string) {
-      try {
-        spline?.emitEvent("mouseDown", objectName);
-      } catch (error) {
-        console.error("Failed to trigger animation:", error);
-      }
-    }
-
-    // Show moons in sequence
-    async function showMoons(moons: string[]) {
-      for (const moon of moons) {
-        if (cancelled) return;
-        // The scene creates a persistent copy each time this event fires.
-        if (shownMoons.current.has(moon)) continue;
-        triggerAnimation(moon);
-        shownMoons.current.add(moon);
-        // small delay to make the moons appear sequentially
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-
-    function restoreMainCamera() {
-      if (currentCamera.current !== "main") {
-        triggerAnimation("trigger_camera_main");
-        currentCamera.current = "main";
-      }
-    }
-
-    const view = moonView(actions);
-    for (const action of actions) {
-      switch (action.name) {
-        case "focus_planet":
-          if (action.planet === view?.planet) break;
-          restoreMainCamera();
-          triggerAnimation(action.planet);
-          break;
-
-        case "get_iss_position":
-          restoreMainCamera();
-          triggerAnimation("ISS");
-          break;
-
-        case "reset_camera":
-          triggerAnimation("trigger_reset");
-          restoreMainCamera();
-          break;
-
-        case "show_orbit":
-          triggerAnimation("trigger_camera_high_level");
-          currentCamera.current = "high_level";
-          break;
-      }
-    }
-    if (view) {
-      if (view.planet) {
-        restoreMainCamera();
-        // The native transition restores the correct lens as well as the position.
-        triggerAnimation(view.planet);
-        if (view.planet === "Jupiter" && view.moons.length === 1) {
-          cancelCloseUp = focusJupiterMoon(spline, view.moons[0]);
-        }
-      }
-      void showMoons(view.moons);
-    }
-    return () => {
-      cancelCloseUp?.();
-      cancelled = true;
-    };
-  }, [actions, spline]);
+    window.addEventListener("keydown", handleKey, true);
+    return () => window.removeEventListener("keydown", handleKey, true);
+  }, [dispatch]);
 
   return (
     <div className="size-full relative scene-bg">
-      <Spline
-        scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
-        onLoad={(app) => {
-          shownMoons.current.clear();
-          setSpline(app);
-        }}
-      />
-
-      {chart && <Chart chart={chart} onClose={() => setChart(undefined)} />}
+      <ViewBoundary
+        key={retry}
+        fallback={
+          <div className="grid size-full place-items-center text-white">
+            <button
+              type="button"
+              className="rounded-xl bg-slate-800 p-4 cursor-pointer"
+              onClick={() => setRetry((v) => v + 1)}
+            >
+              Scene unavailable. Retry
+            </button>
+          </div>
+        }
+      >
+        <SolarCanvas camera={view.camera} />
+      </ViewBoundary>
+      {view.chart && (
+        <ChartPanel
+          key={view.chartId}
+          chart={view.chart}
+          onClose={() => dispatch("dismiss_chart")}
+        />
+      )}
     </div>
   );
-};
-
-export default Scene;
+}

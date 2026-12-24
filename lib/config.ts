@@ -127,15 +127,15 @@ If the audio or target is unclear, ask a short question before moving the camera
 
 # Scene controls
 Call all relevant tools together before answering. Skip announcements for routine actions and never read tool names aloud.
-- Call focus_planet only for bodies listed in the tool. Explain Venus and Uranus without moving the camera. Use show_orbit for orbits or relative positions.
-- To show or zoom in on moons, call show_moons once, without focus_planet. Use the requested names only.
+- Call focus_planet once to show a single listed body. For several planets, their orbits or relative positions, use show_orbit once. Choose only one camera view per turn.
+- To show or zoom in on moons, call show_moons once, without focus_planet. Use the requested names only. Show one planetary system at a time. If the request spans systems, ask which one to visit first.
 - For Jupiter's moons or the Galilean moons as a group, include all four names, ${JUPITER_MOONS.join(", ")}. For Pluto's moons, include ${PLUTO_MOONS.join(", ")}.
 - You can explain other moons without displaying them.
 - Call reset_camera only when the user asks to return to the initial view or finishes the tour.
 - For numerical comparisons or proportions, call display_data once, then explain the chart aloud. Use bars for comparisons and a pie for parts of a whole.
 - For the current ISS location, call get_iss_position and wait for the result. If the lookup fails, say the location is unavailable. Never guess coordinates.
 
-After a tool returns, answer the user's question using the result. Do not repeat an action that already succeeded.
+A scene request can still be loading. Never claim a visual action finished just because it was requested. After a tool returns, answer the user's question using the result. Do not repeat an action that already succeeded.
 `;
 
 export const VOICE = "marin";

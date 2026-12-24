@@ -1,5 +1,6 @@
 import { MOONS, PLANETS } from "@/lib/constants";
 import { isDecimal, parsePosition } from "@/lib/coordinates";
+import { chooseCamera } from "@/lib/scene-view";
 
 export type ChartData = {
   title: string;
@@ -12,7 +13,9 @@ export type SceneAction =
   | { name: "focus_planet"; planet: string }
   | { name: "show_moons"; moons: string[] }
   | { name: "display_data"; chart: ChartData }
-  | { name: "get_iss_position" | "show_orbit" | "reset_camera" };
+  | { name: "get_iss_position" }
+  | { name: "show_orbit" }
+  | { name: "reset_camera" };
 
 export type ToolEvent =
   | { type: "response.create"; response: { tool_choice: "none" } }
@@ -163,43 +166,57 @@ export function createToolHandler(
     pending = new AbortController();
     const { signal } = pending;
 
-    const actions: SceneAction[] = [];
-    let position: ReturnType<typeof getIssPosition> | undefined;
-    for (const call of calls) {
-      let result: string;
+    const parsed = calls.map((call) => {
       try {
-        const action = parseAction(call.name, call.arguments);
-        if (!action) throw new Error("Invalid tool call");
-        if (action.name === "get_iss_position") {
-          // Multiple calls in one turn should report the same position.
-          const first = !position;
-          position ??= getIssPosition(signal);
-          result = JSON.stringify({ issPosition: await position });
-          if (first) actions.push(action);
-        } else {
-          result = JSON.stringify({ success: true });
-          actions.push(action);
-        }
+        return parseAction(call.name, call.arguments);
       } catch {
-        result = JSON.stringify({
-          error:
-            call.name === "get_iss_position"
-              ? "ISS position unavailable"
-              : "Invalid tool name or arguments",
-        });
+        return undefined;
       }
-      if (signal.aborted) return;
+    });
+    const actions = parsed.filter((action) => action !== undefined);
+    const chart = actions.findLast((action) => action.name === "display_data");
+    const camera = chooseCamera(actions);
+    const needsPosition = actions.some(
+      (action) => action.name === "get_iss_position",
+    );
+    // Commit a batch before acknowledging any of its calls. A cancelled
+    // lookup must never leave a successful output for a discarded action.
+    const position = needsPosition
+      ? await getIssPosition(signal).catch(() => undefined)
+      : undefined;
+    if (signal.aborted) return;
+
+    const selected: SceneAction[] = [];
+    if (camera && (camera.name !== "get_iss_position" || position))
+      selected.push(camera);
+    if (chart) selected.push(chart);
+    if (selected.length) updateScene(selected);
+
+    function result(action: SceneAction | undefined) {
+      if (!action) return { error: "Invalid tool name or arguments" };
+      if (action.name === "get_iss_position") {
+        return position
+          ? { issPosition: position }
+          : { error: "ISS position unavailable" };
+      }
+      if (action.name === "display_data") {
+        if (action !== chart)
+          return { error: "Only the last chart was requested" };
+      } else if (action.name !== camera?.name) {
+        return { skipped: true, requestedView: camera?.name };
+      }
+      return { status: "requested" };
+    }
+    for (const [index, call] of calls.entries()) {
       send({
         type: "conversation.item.create",
         item: {
           type: "function_call_output",
           call_id: call.call_id,
-          output: result,
+          output: JSON.stringify(result(parsed[index])),
         },
       });
     }
-
-    if (actions.length) updateScene(actions);
     // The scene tools are independent. Ask for one spoken summary without
     // allowing the follow-up itself to start another round of tool calls.
     if (!response.output.some(isAnswer)) {
