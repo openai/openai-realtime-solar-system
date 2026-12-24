@@ -14,7 +14,7 @@
     "@vercel/analytics": "^1.6.1",
     "chart.js": "^4.4.7",
     "lucide-react": "^0.469.0",
-    "next": "^15.1.11",
+    "next": "^15.5.31",
     "react": "^19.0.0",
     "react-chartjs-2": "^5.3.0",
     "react-dom": "^19.0.0",
