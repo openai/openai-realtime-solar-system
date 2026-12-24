@@ -36,3 +36,5 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
       - if: matrix.node == 26
         run: npm run test:browser
+      - if: matrix.node == 26
+        run: npm run test:scene -- --retries=1

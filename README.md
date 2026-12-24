@@ -44,7 +44,7 @@ Use [Node.js](https://nodejs.org/) 22 or newer with npm. The project defaults to
 
 The first visit downloads a large Spline scene. Microphone access requires localhost or HTTPS.
 
-**Before deploying publicly**, add authentication and rate limits to `POST /api/session`. The demo has no sign-in. Anyone who can reach this endpoint can start billable sessions. The ISS lookup uses Open Notify over HTTP and validates numeric coordinates. Use it only for demonstrations.
+**Before deploying publicly**, add authentication and rate limits to `POST /api/session`. The demo has no sign-in. Anyone who can reach this endpoint can start billable sessions.
 
 ### Starting a session
 
@@ -67,11 +67,12 @@ npm run build
 
 `npm run lint` checks formatting, lint rules, and import order with Biome. Use `npm run format` to apply formatting or `npm run lint -- --write` to apply all safe fixes.
 
-The Node.js 26 job also runs Chromium tests against the production build. These use two local WebRTC peers and a synthetic microphone. They check that camera shortcuts leave a muted call silent and that a failed scene or chart download leaves the call usable. To run them after `npm run build`, use the following commands.
+The Node.js 26 job also runs Chromium tests against the production build. Both suites use local WebRTC peers and a synthetic microphone. `test:browser` checks controls and download failures offline. `test:scene` downloads the hosted Spline scene (about 34 MB) and checks the rendered views of Jupiter’s moons in landscape and portrait, then a close-up of Europa. To run both after `npm run build`, use the following commands.
 
 ```bash
 npx playwright install --with-deps --only-shell chromium
 npm run test:browser
+npm run test:scene
 ```
 
 ## Demo flow
@@ -88,7 +89,7 @@ The demo is configured with instructions prompting the model to answer any quest
 
 📊 Asking about **data** can display a bar or pie chart. If the chart fails to load, the panel lists the values. Use the close button, D, or Escape to dismiss the chart.
 
-🛰️ Asking about the position of the **ISS** will result in the ISS position being fetched and the ISS being displayed in the spline scene with the corresponding animation.
+🛰️ Ask where the **ISS** is to see the station animation and hear its coordinates. The server requests the position from [Where the ISS at?](https://wheretheiss.at/w/developer) over HTTPS and validates the station ID and coordinates. The provider allows about one request per second.
 
 👋 Saying something like "thank you, I'm good" or anything to **close the conversation** will reset the camera to the initial position. This animation can also be triggered by hitting the space bar.
 

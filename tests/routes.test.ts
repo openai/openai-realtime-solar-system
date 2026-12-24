@@ -112,12 +112,19 @@ test("SDK errors are sanitized and call creation is never retried", async (t) =>
 
 const issRequest = () => new Request("http://localhost/api/iss");
 
-test("the ISS route returns only validated coordinates", async (t) => {
-  const position = { latitude: "12.34", longitude: "-56.78", extra: "ignore" };
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ message: "success", iss_position: position }),
+test("the ISS route requests the station over HTTPS and returns only coordinates", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      id: 25544,
+      latitude: 12.34,
+      longitude: -56.78,
+      altitude: 430,
+    }),
   );
   const response = await getPosition(issRequest());
+  const [url, init] = fetch.mock.calls[0].arguments;
+  assert.equal(url, "https://api.wheretheiss.at/v1/satellites/25544");
+  assert.equal(init?.redirect, "error");
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual(await response.json(), {
@@ -126,15 +133,21 @@ test("the ISS route returns only validated coordinates", async (t) => {
   });
 });
 
-test("the ISS route rejects upstream failures, missing or invalid coordinates", async (t) => {
+test("the ISS route rejects upstream failures, other satellites and invalid coordinates", async (t) => {
   for (const data of [
     Response.error(),
-    Response.json({}),
-    Response.json({ iss_position: { latitude: "invalid", longitude: "0" } }),
-    Response.json({ iss_position: { latitude: -90.001, longitude: 180 } }),
+    new Response("rate limited", { status: 429 }),
+    Response.json({ id: 123, latitude: 1, longitude: 2 }),
+    Response.json({ id: 25544 }),
+    Response.json({ id: 25544, latitude: "invalid", longitude: 0 }),
+    Response.json({ id: 25544, latitude: -90.001, longitude: 180 }),
   ]) {
     const fetch = t.mock.method(globalThis, "fetch", async () => data);
-    assert.equal((await getPosition(issRequest())).status, 502);
+    const response = await getPosition(issRequest());
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), {
+      error: "Failed to fetch ISS position",
+    });
     fetch.mock.restore();
   }
 });
