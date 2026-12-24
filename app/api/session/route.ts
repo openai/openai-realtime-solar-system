@@ -27,6 +27,7 @@ export async function GET() {
         session: {
           type: "realtime",
           model: MODEL,
+          reasoning: { effort: "low" },
           audio: {
             output: {
               voice: VOICE,

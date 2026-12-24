@@ -4,19 +4,15 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import "./scene.css";
 import { getComponent } from "@/lib/components-mapping";
-
-export interface ToolCall {
-  name: string;
-  arguments: string;
-}
+import type { SceneAction } from "@/lib/realtime-tools";
 
 interface SceneProps {
-  toolCall: ToolCall | null;
+  actions: SceneAction[];
 }
 
-const Scene: React.FC<SceneProps> = ({ toolCall }) => {
+const Scene: React.FC<SceneProps> = ({ actions }) => {
   const spline = useRef<Application | null>(null);
-  const [currentCamera, setCurrentCamera] = useState<string>("main");
+  const currentCamera = useRef("main");
   const [displayComponent, setDisplayComponent] =
     useState<React.ReactNode | null>(null);
 
@@ -39,7 +35,7 @@ const Scene: React.FC<SceneProps> = ({ toolCall }) => {
 
   // Tool calls handling
   useEffect(() => {
-    if (!toolCall) return;
+    if (!actions.length) return;
 
     // Trigger animation in spline for a given object
     // The mouseDown events need to be set up in the spline scene
@@ -65,27 +61,25 @@ const Scene: React.FC<SceneProps> = ({ toolCall }) => {
     function resetCamera() {
       console.log("Resetting camera to initial position");
       triggerAnimation("trigger_reset");
-      if (currentCamera !== "main") {
+      if (currentCamera.current !== "main") {
         triggerAnimation("trigger_camera_main");
-        setCurrentCamera("main");
+        currentCamera.current = "main";
       }
     }
 
-    try {
-      const args = JSON.parse(toolCall.arguments);
-      // Reset UI before handling a tool call
-      setDisplayComponent(null);
-      switch (toolCall.name) {
+    setDisplayComponent(null);
+    for (const action of actions) {
+      switch (action.name) {
         case "focus_planet":
-          triggerAnimation(args.planet);
+          triggerAnimation(action.planet);
           break;
 
         case "display_data":
-          setDisplayComponent(getComponent(args));
+          setDisplayComponent(getComponent(action.chart));
           break;
 
         case "show_moons":
-          if (Array.isArray(args.moons)) void showMoons(args.moons);
+          void showMoons(action.moons);
           break;
 
         case "get_iss_position":
@@ -98,13 +92,11 @@ const Scene: React.FC<SceneProps> = ({ toolCall }) => {
 
         case "show_orbit":
           triggerAnimation("trigger_camera_high_level");
-          setCurrentCamera("high_level");
+          currentCamera.current = "high_level";
           break;
       }
-    } catch (error) {
-      console.error("Failed to handle tool call:", error);
     }
-  }, [toolCall, currentCamera]);
+  }, [actions]);
 
   return (
     <div className="size-full relative scene-bg">

@@ -3,31 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Controls from "@/components/controls";
 import Logs from "@/components/logs";
-import Scene, { type ToolCall } from "@/components/scene";
+import Scene from "@/components/scene";
 import { INSTRUCTIONS, TOOLS } from "@/lib/config";
 import { REALTIME_CALLS_URL } from "@/lib/constants";
-
-type ToolCallOutput = {
-  response: string;
-  issPosition?: unknown;
-};
-
-type FunctionCall = ToolCall & { type: "function_call"; call_id: string };
-
-function isFunctionCall(output: unknown): output is FunctionCall {
-  return (
-    typeof output === "object" &&
-    output !== null &&
-    "type" in output &&
-    output.type === "function_call" &&
-    "call_id" in output &&
-    typeof output.call_id === "string" &&
-    "name" in output &&
-    typeof output.name === "string" &&
-    "arguments" in output &&
-    typeof output.arguments === "string"
-  );
-}
+import { handleToolCalls, type SceneAction } from "@/lib/realtime-tools";
 
 type RealtimeClientSecret = {
   value: string;
@@ -39,7 +18,7 @@ type RealtimeClientSecret = {
 
 export default function App() {
   const [logs, setLogs] = useState<unknown[]>([]);
-  const [toolCall, setToolCall] = useState<ToolCall | null>(null);
+  const [actions, setActions] = useState<SceneAction[]>([]);
   const [isSessionStarted, setIsSessionStarted] = useState(false);
   const [isSessionActive, setIsSessionActive] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -161,7 +140,7 @@ export default function App() {
     setIsSessionStarted(false);
     setIsSessionActive(false);
     setDataChannel(null);
-    setToolCall(null);
+    setActions([]);
     peerConnection.current = null;
     for (const track of audioStream?.getTracks() ?? []) track.stop();
     setAudioStream(null);
@@ -247,46 +226,8 @@ export default function App() {
 
   // Attach event listeners to the data channel when a new one is created
   useEffect(() => {
-    async function handleToolCall(toolCall: FunctionCall) {
-      console.log("Tool call:", toolCall);
-      setToolCall(toolCall);
-
-      // TOOL CALL HANDLING
-      // Initialize toolCallOutput with a default response
-      const toolCallOutput: ToolCallOutput = {
-        response: `Tool call ${toolCall.name} executed successfully.`,
-      };
-
-      // Handle special tool calls
-      if (toolCall.name === "get_iss_position") {
-        const issPosition = await fetch("/api/iss").then((response) =>
-          response.json(),
-        );
-        console.log("ISS position:", issPosition);
-        toolCallOutput.issPosition = issPosition;
-      }
-
-      sendClientEvent({
-        type: "conversation.item.create",
-        item: {
-          type: "function_call_output",
-          call_id: toolCall.call_id,
-          output: JSON.stringify(toolCallOutput),
-        },
-      });
-
-      // Force a model response to make sure it responds after certain tool calls
-      if (
-        toolCall.name === "get_iss_position" ||
-        toolCall.name === "display_data"
-      ) {
-        sendClientEvent({
-          type: "response.create",
-        });
-      }
-    }
-
     if (dataChannel) {
+      const controller = new AbortController();
       const handleMessage = (e: MessageEvent) => {
         const event = JSON.parse(e.data);
 
@@ -298,14 +239,15 @@ export default function App() {
 
         if (event.type === "response.done") {
           const outputs: unknown[] = event.response?.output ?? [];
-          const functionCall = outputs.find(isFunctionCall);
 
           if (outputs.length > 0) {
             setLogs((prev) => [...outputs, ...prev]);
-          }
-
-          if (functionCall) {
-            void handleToolCall(functionCall);
+            void handleToolCalls(
+              event.response,
+              setActions,
+              sendClientEvent,
+              controller.signal,
+            );
           }
         }
       };
@@ -335,6 +277,7 @@ export default function App() {
       dataChannel.addEventListener("open", handleOpen);
 
       return () => {
+        controller.abort();
         dataChannel.removeEventListener("message", handleMessage);
         dataChannel.removeEventListener("open", handleOpen);
       };
@@ -365,7 +308,7 @@ export default function App() {
 
   return (
     <div className="relative size-full">
-      <Scene toolCall={toolCall} />
+      <Scene actions={actions} />
       <Controls
         handleConnectClick={handleConnectClick}
         handleMicToggleClick={handleMicToggleClick}

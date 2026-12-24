@@ -8,6 +8,8 @@ This demo showcases how to use the [OpenAI Realtime API](https://platform.openai
 
 It is implemented using the [Realtime + WebRTC integration](https://developers.openai.com/api/docs/guides/realtime-webrtc/) and uses [function calling](https://developers.openai.com/api/docs/guides/realtime-conversations/) to trigger actions in the app.
 
+The demo uses [GPT-Realtime-2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1/) with the `marin` voice and low reasoning effort to keep spoken responses quick.
+
 ![screenshot](./public/screenshot.jpg)
 
 ## How to use
@@ -125,6 +127,7 @@ For example, you can add to any object in your scene a `mouseDown` event that wi
 You can also update:
 
 - The instructions in the `lib/config.ts` file to change the behavior of the model
+- The model in [lib/constants.ts](lib/constants.ts) and [reasoning effort](https://developers.openai.com/api/docs/guides/realtime-models-prompting/) in [app/api/session/route.ts](app/api/session/route.ts)
 - The tools the model has access to in the `lib/config.ts` file
 - The [voice](https://developers.openai.com/api/docs/guides/realtime-conversations/#voice-options) in the `lib/config.ts` file
 

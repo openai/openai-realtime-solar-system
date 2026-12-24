@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { GET as getPosition } from "@/app/api/iss/route";
 import { GET as getSession } from "@/app/api/session/route";
-import { VOICE } from "@/lib/config";
-import { MODEL, REALTIME_CLIENT_SECRETS_URL } from "@/lib/constants";
+import { REALTIME_CLIENT_SECRETS_URL } from "@/lib/constants";
 
 const originalKey = process.env.OPENAI_API_KEY;
 
@@ -49,8 +48,9 @@ test("the session route exchanges the server key for a short-lived client secret
     expires_after: { anchor: "created_at", seconds: 600 },
     session: {
       type: "realtime",
-      model: MODEL,
-      audio: { output: { voice: VOICE } },
+      model: "gpt-realtime-2.1",
+      reasoning: { effort: "low" },
+      audio: { output: { voice: "marin" } },
     },
   });
   assert.equal(response.status, 200);
