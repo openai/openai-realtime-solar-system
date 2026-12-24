@@ -1,8 +1,9 @@
-import React, { useState } from "react";
 import { CodeXml, SidebarClose } from "lucide-react";
+import type React from "react";
+import { useState } from "react";
 
 interface LogsProps {
-  messages: any[];
+  messages: unknown[];
 }
 
 const Logs: React.FC<LogsProps> = ({ messages }) => {
@@ -14,13 +15,17 @@ const Logs: React.FC<LogsProps> = ({ messages }) => {
 
   return (
     <div className="absolute top-4 left-4">
-      <div
+      <button
+        type="button"
+        aria-label="Open logs"
+        aria-expanded={isConsoleOpen}
         onClick={toggleConsole}
         className="cursor-pointer bg-slate-800 text-white rounded-full p-2.5 flex items-center justify-center"
       >
         <CodeXml size={24} />
-      </div>
+      </button>
       <div
+        inert={!isConsoleOpen}
         className={`fixed top-0 left-0 h-screen bg-slate-900 font-mono text-white transform ${
           isConsoleOpen ? "translate-x-0" : "-translate-x-full"
         } transition-transform duration-300 ease-in-out`}
@@ -29,15 +34,20 @@ const Logs: React.FC<LogsProps> = ({ messages }) => {
         <div className="p-4">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold">Logs</h2>
-            <SidebarClose onClick={toggleConsole} />
+            <button
+              type="button"
+              aria-label="Close logs"
+              className="cursor-pointer"
+              onClick={toggleConsole}
+            >
+              <SidebarClose />
+            </button>
           </div>
           <div className="h-[90vh] overflow-x-scroll overflow-y-scroll">
             <pre className="mt-4 text-xs">
-              {messages.map((message, index) => (
-                <div key={index} className="mb-2">
-                  <pre>{JSON.stringify(message, null, 2)}</pre>
-                </div>
-              ))}
+              {messages
+                .map((message) => JSON.stringify(message, null, 2))
+                .join("\n\n")}
             </pre>
           </div>
         </div>

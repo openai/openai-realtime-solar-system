@@ -1,38 +1,26 @@
 "use client";
 
+import { ArcElement, Chart as ChartJS, Legend, Tooltip } from "chart.js";
 import { Pie } from "react-chartjs-2";
-import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
+import type { ChartData } from "@/lib/components-mapping";
 
 ChartJS.register(ArcElement, Tooltip, Legend);
 
-interface DataItem {
-  label: string;
-  value: string;
-}
-
-export interface Component {
-  title: string;
-  text?: string;
-  chart: string;
-  data: DataItem[];
-}
-
 const chartColors = ["#00BFFF", "#e1a95f", "#FF4500", "#FFE66D"];
 
-const getChartData = (data: any) => {
-  return {
-    labels: data?.map((item: any) => item.label) || [],
+export function PieChartComponent({
+  title,
+  data,
+}: Pick<ChartData, "title" | "data">) {
+  const chartData = {
+    labels: data.map((item) => item.label),
     datasets: [
       {
-        data: data?.map((item: any) => parseFloat(item.value)) || [],
+        data: data.map((item) => Number.parseFloat(item.value)),
         backgroundColor: chartColors,
       },
     ],
   };
-};
-
-export function PieChartComponent({ title, data }: Component) {
-  const chartData = getChartData(data);
 
   return (
     <div className="flex flex-col justify-center items-center">

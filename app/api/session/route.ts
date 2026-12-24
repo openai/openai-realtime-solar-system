@@ -6,14 +6,9 @@ export async function GET() {
   const apiKey = process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
-    return new Response(
-      JSON.stringify({ error: "OPENAI_API_KEY is not configured" }),
-      {
-        status: 500,
-        headers: {
-          "Content-Type": "application/json",
-        },
-      }
+    return Response.json(
+      { error: "OPENAI_API_KEY is not configured" },
+      { status: 500 },
     );
   }
 
@@ -51,13 +46,11 @@ export async function GET() {
           response.headers.get("content-type") ?? "application/json",
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Failed to create realtime client secret:", error);
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500,
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
+    return Response.json(
+      { error: "Failed to create realtime client secret" },
+      { status: 500 },
+    );
   }
 }
