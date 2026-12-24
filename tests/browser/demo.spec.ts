@@ -36,21 +36,25 @@ function send(page: Page, event: object) {
   );
 }
 
+function requestTool(page: Page, name: string, args: object) {
+  const call = {
+    type: "function_call",
+    call_id: crypto.randomUUID(),
+    name,
+    arguments: JSON.stringify(args),
+  };
+  return send(page, {
+    type: "response.done",
+    response: { status: "completed", output: [call] },
+  });
+}
+
 async function requestChart(page: Page, title: string) {
   const data = [
     { label: "Water", value: "71" },
     { label: "Land", value: "29" },
   ];
-  const call = {
-    type: "function_call",
-    call_id: title,
-    name: "display_data",
-    arguments: JSON.stringify({ chart: "pie", title, data }),
-  };
-  await send(page, {
-    type: "response.done",
-    response: { status: "completed", output: [call] },
-  });
+  await requestTool(page, "display_data", { chart: "pie", title, data });
   return page.locator(`canvas[aria-label="${title}"]`);
 }
 
@@ -251,4 +255,38 @@ test("phone logs leave call controls usable", async ({ page }) => {
   await expect(button(page, "Unmute microphone")).toBeVisible();
   await button(page, "Disconnect").click();
   await expect(button(page, "Connect")).toBeVisible();
+});
+
+test("frame Jupiter's moons, resize to portrait and focus Europa", {
+  tag: "@scene",
+}, async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 540, height: 340 });
+  await page.unroute("**/scene.splinecode");
+  await button(page, /Retry/).click();
+  await expect(page.getByRole("status")).toHaveCount(0, { timeout: 60_000 });
+  await expect(button(page, /Retry/)).toHaveCount(0);
+
+  const show = (...moons: string[]) =>
+    requestTool(page, "show_moons", { moons });
+
+  // Smooth animated texture noise while keeping even the smallest moon
+  // larger than the allowed difference. Crop out the call controls.
+  await page.addStyleTag({ content: "canvas { filter: blur(1.5px) }" });
+  const options = { timeout: 20_000, maxDiffPixels: 40, threshold: 0.1 };
+  await show("Io", "Europa", "Ganymede", "Callisto");
+  await expect(page).toHaveScreenshot("jupiter.png", {
+    ...options,
+    clip: { x: 0, y: 147, width: 540, height: 44 },
+  });
+  await page.setViewportSize({ width: 375, height: 660 });
+  await expect(page).toHaveScreenshot("jupiter-portrait.png", {
+    ...options,
+    clip: { x: 0, y: 308, width: 375, height: 44 },
+  });
+  await show("Europa");
+  await expect(page).toHaveScreenshot("europa.png", {
+    ...options,
+    clip: { x: 92, y: 235, width: 190, height: 190 },
+  });
 });
