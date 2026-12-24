@@ -1,16 +1,33 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
 import Controls from "@/components/controls";
-import Scene from "@/components/scene";
 import Logs from "@/components/logs";
-import { useEffect, useRef, useState, useCallback } from "react";
+import Scene, { type ToolCall } from "@/components/scene";
 import { INSTRUCTIONS, TOOLS } from "@/lib/config";
 import { REALTIME_CALLS_URL } from "@/lib/constants";
 
 type ToolCallOutput = {
   response: string;
-  [key: string]: any;
+  issPosition?: unknown;
 };
+
+type FunctionCall = ToolCall & { type: "function_call"; call_id: string };
+
+function isFunctionCall(output: unknown): output is FunctionCall {
+  return (
+    typeof output === "object" &&
+    output !== null &&
+    "type" in output &&
+    output.type === "function_call" &&
+    "call_id" in output &&
+    typeof output.call_id === "string" &&
+    "name" in output &&
+    typeof output.name === "string" &&
+    "arguments" in output &&
+    typeof output.arguments === "string"
+  );
+}
 
 type RealtimeClientSecret = {
   value: string;
@@ -21,8 +38,8 @@ type RealtimeClientSecret = {
 };
 
 export default function App() {
-  const [logs, setLogs] = useState<any[]>([]);
-  const [toolCall, setToolCall] = useState<any>(null);
+  const [logs, setLogs] = useState<unknown[]>([]);
+  const [toolCall, setToolCall] = useState<ToolCall | null>(null);
   const [isSessionStarted, setIsSessionStarted] = useState(false);
   const [isSessionActive, setIsSessionActive] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -53,7 +70,9 @@ export default function App() {
         const sessionId = session.session?.id;
 
         if (!sessionToken) {
-          throw new Error("Realtime client secret is missing from /api/session");
+          throw new Error(
+            "Realtime client secret is missing from /api/session",
+          );
         }
 
         if (sessionId) {
@@ -119,7 +138,7 @@ export default function App() {
       }
     } catch (error) {
       console.error("Error starting session:", error);
-      stream?.getTracks().forEach((track) => track.stop());
+      for (const track of stream?.getTracks() ?? []) track.stop();
       pc?.close();
       tracks.current = null;
       setAudioStream(null);
@@ -144,9 +163,7 @@ export default function App() {
     setDataChannel(null);
     setToolCall(null);
     peerConnection.current = null;
-    if (audioStream) {
-      audioStream.getTracks().forEach((track) => track.stop());
-    }
+    for (const track of audioStream?.getTracks() ?? []) track.stop();
     setAudioStream(null);
     setIsListening(false);
     audioTransceiver.current = null;
@@ -192,9 +209,7 @@ export default function App() {
     setIsListening(false);
 
     // Stop existing mic tracks so the user’s mic is off
-    if (audioStream) {
-      audioStream.getTracks().forEach((track) => track.stop());
-    }
+    for (const track of audioStream?.getTracks() ?? []) track.stop();
     setAudioStream(null);
 
     // Replace with a placeholder (silent) track
@@ -215,27 +230,24 @@ export default function App() {
 
   // Send a message to the model
   const sendClientEvent = useCallback(
-    (message: any) => {
+    (message: { type: string; [key: string]: unknown }) => {
       if (dataChannel?.readyState === "open") {
-        message.event_id = message.event_id || crypto.randomUUID();
-        dataChannel.send(JSON.stringify(message));
+        dataChannel.send(
+          JSON.stringify({ event_id: crypto.randomUUID(), ...message }),
+        );
       } else {
         console.error(
           "Failed to send message - no data channel available",
-          message
+          message,
         );
       }
     },
-    [dataChannel]
+    [dataChannel],
   );
 
   // Attach event listeners to the data channel when a new one is created
   useEffect(() => {
-    async function handleToolCall(output: any) {
-      const toolCall = {
-        name: output.name,
-        arguments: output.arguments,
-      };
+    async function handleToolCall(toolCall: FunctionCall) {
       console.log("Tool call:", toolCall);
       setToolCall(toolCall);
 
@@ -248,7 +260,7 @@ export default function App() {
       // Handle special tool calls
       if (toolCall.name === "get_iss_position") {
         const issPosition = await fetch("/api/iss").then((response) =>
-          response.json()
+          response.json(),
         );
         console.log("ISS position:", issPosition);
         toolCallOutput.issPosition = issPosition;
@@ -258,7 +270,7 @@ export default function App() {
         type: "conversation.item.create",
         item: {
           type: "function_call_output",
-          call_id: output.call_id,
+          call_id: toolCall.call_id,
           output: JSON.stringify(toolCallOutput),
         },
       });
@@ -285,10 +297,8 @@ export default function App() {
         }
 
         if (event.type === "response.done") {
-          const outputs = event.response?.output ?? [];
-          const functionCall = outputs.find(
-            (output: any) => output?.type === "function_call"
-          );
+          const outputs: unknown[] = event.response?.output ?? [];
+          const functionCall = outputs.find(isFunctionCall);
 
           if (outputs.length > 0) {
             setLogs((prev) => [...outputs, ...prev]);

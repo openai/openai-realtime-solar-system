@@ -1,16 +1,17 @@
 import Spline from "@splinetool/react-spline";
-import React, { useEffect, useState, useRef } from "react";
 import type { Application } from "@splinetool/runtime";
+import type React from "react";
+import { useEffect, useRef, useState } from "react";
 import "./scene.css";
 import { getComponent } from "@/lib/components-mapping";
 
-interface ToolCall {
+export interface ToolCall {
   name: string;
-  arguments: any;
+  arguments: string;
 }
 
 interface SceneProps {
-  toolCall: ToolCall;
+  toolCall: ToolCall | null;
 }
 
 const Scene: React.FC<SceneProps> = ({ toolCall }) => {
@@ -40,16 +41,6 @@ const Scene: React.FC<SceneProps> = ({ toolCall }) => {
   useEffect(() => {
     if (!toolCall) return;
 
-    // Parse arguments
-    const { name, arguments: toolArgs } = toolCall;
-    let args: any = {};
-    try {
-      args = JSON.parse(toolArgs);
-    } catch (error) {
-      console.error("Failed to parse toolCall arguments:", error);
-      return;
-    }
-
     // Trigger animation in spline for a given object
     // The mouseDown events need to be set up in the spline scene
     function triggerAnimation(objectName: string) {
@@ -59,16 +50,6 @@ const Scene: React.FC<SceneProps> = ({ toolCall }) => {
         } catch (error) {
           console.error("Failed to trigger animation:", error);
         }
-      }
-    }
-
-    function displayData() {
-      try {
-        const { chart, title, text, data } = JSON.parse(toolCall.arguments);
-        const component = getComponent({ chart, title, text, data });
-        setDisplayComponent(component || null);
-      } catch (error) {
-        console.error("Failed to parse toolCall arguments:", error);
       }
     }
 
@@ -90,38 +71,38 @@ const Scene: React.FC<SceneProps> = ({ toolCall }) => {
       }
     }
 
-    // Reset UI before handling a tool call
-    setDisplayComponent(null);
+    try {
+      const args = JSON.parse(toolCall.arguments);
+      // Reset UI before handling a tool call
+      setDisplayComponent(null);
+      switch (toolCall.name) {
+        case "focus_planet":
+          triggerAnimation(args.planet);
+          break;
 
-    switch (name) {
-      case "focus_planet":
-        triggerAnimation(args.planet);
-        break;
+        case "display_data":
+          setDisplayComponent(getComponent(args));
+          break;
 
-      case "display_data":
-        displayData();
-        break;
+        case "show_moons":
+          if (Array.isArray(args.moons)) void showMoons(args.moons);
+          break;
 
-      case "show_moons":
-        showMoons(args.moons);
-        break;
+        case "get_iss_position":
+          triggerAnimation("ISS");
+          break;
 
-      case "get_iss_position":
-        triggerAnimation("ISS");
-        break;
+        case "reset_camera":
+          resetCamera();
+          break;
 
-      case "reset_camera":
-        resetCamera();
-        break;
-
-      case "show_orbit":
-        triggerAnimation("trigger_camera_high_level");
-        setCurrentCamera("high_level");
-        break;
-
-      default:
-        // No matching toolCall
-        break;
+        case "show_orbit":
+          triggerAnimation("trigger_camera_high_level");
+          setCurrentCamera("high_level");
+          break;
+      }
+    } catch (error) {
+      console.error("Failed to handle tool call:", error);
     }
   }, [toolCall, currentCamera]);
 

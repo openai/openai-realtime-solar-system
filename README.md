@@ -14,39 +14,27 @@ It is implemented using the [Realtime + WebRTC integration](https://developers.o
 
 ### Running the application
 
-1. **Set up the OpenAI API:**
+Use [Node.js](https://nodejs.org/) 22 or newer with npm. The project defaults to Node.js 26. If you use nvm, run `nvm install` in the cloned directory to select the version in `.nvmrc`.
 
-   - If you're new to the OpenAI API, [sign up for an account](https://platform.openai.com/signup).
-   - Follow the [Quickstart](https://platform.openai.com/docs/quickstart) to retrieve your API key.
-
-2. **Clone the Repository:**
+1. **Clone the repository**
 
    ```bash
    git clone https://github.com/openai/openai-realtime-solar-system.git
+   cd openai-realtime-solar-system
    ```
 
-3. **Set your API key:**
+2. **Set your API key**
 
-   2 options:
+   Follow the [OpenAI quickstart](https://platform.openai.com/docs/quickstart) to get an API key. Set `OPENAI_API_KEY` in your environment or add it to `.env.local` in the project root.
 
-   - Set the `OPENAI_API_KEY` environment variable [globally in your system](https://platform.openai.com/docs/quickstart#create-and-export-an-api-key)
-   - Set the `OPENAI_API_KEY` environment variable in the project:
-     Create a `.env` file at the root of the project and add the following line:
-     ```bash
-     OPENAI_API_KEY=<your_api_key>
-     ```
-
-4. **Install dependencies:**
-
-   Navigate to the project directory and run:
-
-   ```bash
-   npm install
+   ```dotenv
+   OPENAI_API_KEY=<your_api_key>
    ```
 
-5. **Run the app:**
+3. **Install dependencies and run the app**
 
    ```bash
+   npm ci
    npm run dev
    ```
 
@@ -56,12 +44,25 @@ It is implemented using the [Realtime + WebRTC integration](https://developers.o
 
 ### Starting a session
 
-To start a new Realtime session, wait for a few seconds for the page to load properly, thenclick on the wifi icon in the top right corner of the app.
+To start a new Realtime session, wait for the page to load, then click the Wi-Fi icon in the top right corner of the app.
 Once it turns green, you can start talking to the model.
 
 You can use the mic icon right next to it to toggle the microphone on and off. When you start the session, it will automatically turn on, but you can turn it off to mute yourself while the session is running.
 
-Toggling the wifi icon will stop the session, and the conversation will be reset.
+Click the Wi-Fi icon again to stop the session and reset the conversation.
+
+## Development checks
+
+[GitHub Actions](.github/workflows/ci.yml) runs these checks on Node.js 22, 24, and 26 for pull requests and pushes to `main`. To run them locally after `npm ci`, use the following commands. The tests mock external requests, so you can run all checks without an OpenAI API key.
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm run lint` checks formatting, lint rules, and import order with Biome. Use `npm run format` to apply formatting or `npm run lint -- --write` to apply all safe fixes.
 
 ## Demo flow
 
@@ -73,7 +74,7 @@ The demo is configured with instructions prompting the model to answer any quest
 
 More specifically, the following interactions trigger animations:
 
-🪐 Asking about a **specific planet** will trigger a visual focus on that planet if the animation was set up in the spline scene (works with the Sun, Earth, Mercury, Mars, Jupiter, Saturn, Neptune, Pluto). These animations can also be triggered by clicking on the planets in the UI.
+🪐 Asking about a **specific planet** or clicking it in the scene moves the camera to that object. The hosted Spline scene supports the Sun, Earth, Mercury, Mars, Jupiter, Saturn, Neptune, and Pluto. Its Venus and Uranus animations reference missing camera states, so Spline 2 logs two `Missing property` messages when it loads.
 
 🌕 Asking about **moons** will trigger the moons to appear if they have been set up in the spline scene (works with Pluto's moons and Jupiter's galilean moons).
 

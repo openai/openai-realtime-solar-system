@@ -1,5 +1,5 @@
-import React from "react";
 import { Mic, MicOff, Wifi } from "lucide-react";
+import type React from "react";
 
 interface ControlsProps {
   isConnected: boolean;
@@ -16,7 +16,9 @@ const Controls: React.FC<ControlsProps> = ({
 }) => {
   return (
     <div className="absolute top-4 right-4 flex items-center z-10">
-      <div
+      <button
+        type="button"
+        aria-label={isConnected ? "Disconnect" : "Connect"}
         className="flex bg-slate-800 p-2.5 items-center rounded-full mr-2 cursor-pointer"
         onClick={handleConnectClick}
       >
@@ -25,8 +27,11 @@ const Controls: React.FC<ControlsProps> = ({
             isConnected ? "text-green-500" : "text-red-500"
           }`}
         />
-      </div>
-      <div
+      </button>
+      <button
+        type="button"
+        aria-label={isListening ? "Mute microphone" : "Unmute microphone"}
+        disabled={!isConnected}
         className={`flex bg-slate-800 p-2.5 items-center rounded-full ${
           isConnected ? "cursor-pointer" : "cursor-not-allowed"
         }`}
@@ -37,7 +42,7 @@ const Controls: React.FC<ControlsProps> = ({
         ) : (
           <MicOff className="h-6 w-6 text-red-500" />
         )}
-      </div>
+      </button>
     </div>
   );
 };
