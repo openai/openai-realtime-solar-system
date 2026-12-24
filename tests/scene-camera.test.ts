@@ -65,8 +65,20 @@ test("a close-up waits for stationary transitions, checks final placement and st
     controls: { orbitControls },
   };
   assert.equal(frameObject(scene, "Io"), undefined);
-  const cancel = frameObject(scene, "Europa");
-  assert.ok(cancel);
+  const canvas = new EventTarget();
+  const onNavigation = t.mock.fn();
+  const controller = createCameraController(
+    {
+      ...scene,
+      canvas,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      emitEvent: () => {},
+      emitEventReverse: () => {},
+    },
+    onNavigation,
+  );
+  const cancel = controller.apply({ name: "show_moons", moons: ["Europa"] });
   for (let i = 0; i < 6; i++) step();
   assert.equal(orbitControls.setTarget.mock.callCount(), 0);
   transitionState.settled = true;
@@ -86,20 +98,33 @@ test("a close-up waits for stationary transitions, checks final placement and st
   browser.dispatchEvent(new Event("resize"));
   step();
   assert.equal(position.x, 138);
-  cancel();
+  // A drag takes ownership of the pose, including after a one-pixel resize.
+  canvas.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 1 }));
+  assert.equal(onNavigation.mock.callCount(), 1);
+  position.x = 315;
+  browser.innerWidth++;
   browser.dispatchEvent(new Event("resize"));
   assert.equal(next, undefined);
+  assert.equal(position.x, 315);
+  cancel();
+  canvas.dispatchEvent(new Event("wheel"));
+  assert.equal(onNavigation.mock.callCount(), 1);
 });
 
 function controller() {
   const events: string[] = [];
-  const camera = createCameraController({
-    findObjectByName: () => undefined,
-    emitEvent: (_, name) => events.push(name),
-    emitEventReverse: (_, name) => events.push(`reverse ${name}`),
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  });
+  const canvas = new EventTarget();
+  const camera = createCameraController(
+    {
+      canvas,
+      findObjectByName: () => undefined,
+      emitEvent: (_, name) => events.push(name),
+      emitEventReverse: (_, name) => events.push(`reverse ${name}`),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    () => {},
+  );
   return { events, ...camera };
 }
 

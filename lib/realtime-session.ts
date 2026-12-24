@@ -69,7 +69,7 @@ export function createSession(handlers: SessionHandlers) {
       case "input_audio_buffer.speech_started":
       case "response.created":
         tools.cancel();
-        if (microphone) handlers.onError();
+        handlers.onError();
         break;
       case "error":
         handlers.onLog([event]);
@@ -99,7 +99,10 @@ export function createSession(handlers: SessionHandlers) {
       for (const track of stream.getTracks()) track.stop();
       return;
     }
+    // Capture starts as soon as the browser grants the stream, even when
+    // the SDP exchange or the events channel is still pending.
     microphone = stream;
+    handlers.onMicrophone(true);
     const [track] = stream.getAudioTracks();
     track.onended = () => {
       if (microphone !== stream) return;
@@ -145,7 +148,6 @@ export function createSession(handlers: SessionHandlers) {
         if (signal.aborted) return;
         clearTimeout(connectTimer);
         handlers.onOpen();
-        handlers.onMicrophone(Boolean(microphone));
       };
       channel.onclose = () =>
         close("Realtime session ended. Please reconnect.");
@@ -176,36 +178,35 @@ export function createSession(handlers: SessionHandlers) {
       if (!signal.aborted)
         await peer.setRemoteDescription({ type: "answer", sdp });
     } catch {
-      close(microphone ? connectionError : microphoneError);
+      close(peer || microphone ? connectionError : microphoneError);
     }
   }
 
   async function toggleMicrophone() {
-    if (
-      !sender ||
-      channel?.readyState !== "open" ||
-      requesting ||
-      signal.aborted
-    )
-      return;
+    if (signal.aborted) return;
+    // Allow immediate mute during negotiation. Opening the channel must
+    // never reacquire a microphone the user has already stopped.
     if (microphone) {
       releaseMicrophone();
       handlers.onMicrophone(false);
       return;
     }
+    if (!sender || channel?.readyState !== "open" || requesting) return;
     requesting = true;
     try {
       const mic = await acquireMicrophone();
       if (!mic || signal.aborted) return;
       await sender.replaceTrack(mic.track);
-      if (microphone === mic.stream) handlers.onMicrophone(true);
     } catch {
       releaseMicrophone();
-      if (!signal.aborted) handlers.onError(microphoneError);
+      if (!signal.aborted) {
+        handlers.onMicrophone(false);
+        handlers.onError(microphoneError);
+      }
     } finally {
       requesting = false;
     }
   }
 
-  return { start, close, toggleMicrophone };
+  return { start, close, toggleMicrophone, onNavigation: tools.onNavigation };
 }

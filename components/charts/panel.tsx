@@ -27,9 +27,11 @@ export default function ChartPanel({
   );
 
   return (
-    <section className="absolute top-1/2 right-4 max-h-[70dvh] w-[calc(100%-2rem)] max-w-sm -translate-y-1/2 overflow-y-auto rounded-2xl bg-slate-950/90 p-5 text-white sm:right-16">
-      <div className="flex items-start justify-between gap-3">
-        <h1 className="text-xl font-bold wrap-anywhere">{title}</h1>
+    <section className="pointer-events-auto my-auto flex min-h-0 max-h-[70dvh] w-full max-w-sm flex-col rounded-2xl bg-slate-950/90 p-3 text-white portrait:max-sm:mb-0 portrait:max-sm:max-h-[34dvh] sm:p-5">
+      <div className="flex shrink-0 items-start justify-between gap-3">
+        <h1 className="max-h-[max(3rem,15dvh)] overflow-y-auto text-base font-bold wrap-anywhere sm:text-xl">
+          {title}
+        </h1>
         <button
           type="button"
           className="cursor-pointer p-1"
@@ -39,22 +41,24 @@ export default function ChartPanel({
           <X size={20} />
         </button>
       </div>
-      {text && <p className="mt-2 text-sm wrap-anywhere">{text}</p>}
-      <ViewBoundary
-        fallback={
-          <div className="mt-4 text-sm">
-            <p role="status" className="mb-2">
-              Chart unavailable. Showing the values instead.
-            </p>
-            {values}
-          </div>
-        }
-      >
-        <Suspense fallback={<p role="status">Loading chart…</p>}>
-          <Chart chart={chart} />
-        </Suspense>
-        <div className="sr-only">{values}</div>
-      </ViewBoundary>
+      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
+        {text && <p className="shrink-0 text-sm wrap-anywhere">{text}</p>}
+        <ViewBoundary
+          fallback={
+            <div className="mt-4 text-sm">
+              <p role="status" className="mb-2">
+                Chart unavailable. Showing the values instead.
+              </p>
+              {values}
+            </div>
+          }
+        >
+          <Suspense fallback={<p role="status">Loading chart…</p>}>
+            <Chart chart={chart} />
+          </Suspense>
+          <div className="sr-only">{values}</div>
+        </ViewBoundary>
+      </div>
     </section>
   );
 }

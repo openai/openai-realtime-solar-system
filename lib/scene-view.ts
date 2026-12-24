@@ -17,7 +17,10 @@ export function chooseCamera(actions: SceneAction[]): CameraAction | undefined {
   if (targets.size > 1 || (moons && !moons.planet))
     return { name: "show_orbit" };
   if (moons) return { name: "show_moons", moons: moons.moons };
-  return planets[0] ?? actions.find((a) => a.name === "get_iss_position");
+  // The station view already includes Earth.
+  const iss = actions.find((a) => a.name === "get_iss_position");
+  if (iss && (!planets.length || planets[0].planet === "Earth")) return iss;
+  return planets[0];
 }
 
 export interface SceneView {
@@ -26,12 +29,17 @@ export interface SceneView {
   chartId: number;
 }
 
-export type ViewUpdate = SceneAction[] | "dismiss_chart" | "main_camera";
+export type ViewUpdate =
+  SceneAction[] | "dismiss_chart" | "main_camera" | "orbit_camera";
 
 export function updateView(previous: SceneView, update: ViewUpdate): SceneView {
   if (update === "dismiss_chart") return { ...previous, chart: undefined };
+  if (update === "orbit_camera")
+    return { ...previous, camera: { name: "show_orbit" } };
   if (update === "main_camera")
-    return { ...previous, camera: { name: update } };
+    return previous.camera?.name === "show_orbit"
+      ? { ...previous, camera: { name: update } }
+      : previous;
   if (!update.length) return { chartId: previous.chartId };
   const chart = update.findLast((a) => a.name === "display_data")?.chart;
   return {

@@ -144,6 +144,13 @@ export function createToolHandler(
 ) {
   const seen = new Set<string>();
   let pending: AbortController | undefined;
+  let navigation = 0;
+  function onNavigation() {
+    // A local camera move supersedes a pending view, but the guide can
+    // still use the coordinates and independent chart in its response.
+    navigation++;
+  }
+
   function cancel() {
     pending?.abort();
   }
@@ -175,7 +182,7 @@ export function createToolHandler(
     });
     const actions = parsed.filter((action) => action !== undefined);
     const chart = actions.findLast((action) => action.name === "display_data");
-    const camera = chooseCamera(actions);
+    const requestedAt = navigation;
     const needsPosition = actions.some(
       (action) => action.name === "get_iss_position",
     );
@@ -186,9 +193,14 @@ export function createToolHandler(
       : undefined;
     if (signal.aborted) return;
 
+    const available =
+      needsPosition && !position
+        ? actions.filter((a) => a.name !== "get_iss_position")
+        : actions;
+    const camera =
+      requestedAt === navigation ? chooseCamera(available) : undefined;
     const selected: SceneAction[] = [];
-    if (camera && (camera.name !== "get_iss_position" || position))
-      selected.push(camera);
+    if (camera) selected.push(camera);
     if (chart) selected.push(chart);
     if (selected.length) updateScene(selected);
 
@@ -223,5 +235,5 @@ export function createToolHandler(
       send({ type: "response.create", response: { tool_choice: "none" } });
     }
   }
-  return { handleResponse, cancel };
+  return { handleResponse, cancel, onNavigation };
 }

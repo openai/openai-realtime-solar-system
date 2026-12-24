@@ -54,3 +54,30 @@ test("charts retain pending camera work and get fresh legend state even on repea
     assert.equal(updateView(next, []).camera, undefined);
   }
 });
+
+test("Enter leaves queued and active main camera work intact", () => {
+  for (const camera of [earth, moons]) {
+    const view = updateView({ chartId: 0 }, [camera, chart]);
+    const after = updateView(view, "main_camera");
+    assert.equal(after.camera, view.camera);
+    assert.equal(after.chart, view.chart);
+  }
+});
+
+test("an ISS request with Earth selects the station view in either order", () => {
+  const iss: SceneAction = { name: "get_iss_position" };
+  assert.deepEqual(chooseCamera([earth, iss]), iss);
+  assert.deepEqual(chooseCamera([iss, earth]), iss);
+});
+
+test("keyboard orbit and return preserve the displayed chart and its legend", () => {
+  const displayed = updateView({ chartId: 0 }, [earth, chart]);
+  const overhead = updateView(displayed, "orbit_camera");
+  const returned = updateView(overhead, "main_camera");
+  assert.deepEqual(overhead.camera, orbit);
+  assert.deepEqual(returned.camera, { name: "main_camera" });
+  for (const view of [overhead, returned]) {
+    assert.equal(view.chart, displayed.chart);
+    assert.equal(view.chartId, displayed.chartId);
+  }
+});

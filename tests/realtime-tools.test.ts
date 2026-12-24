@@ -348,3 +348,50 @@ test("conflicting camera results identify which request was skipped", async () =
     requestedView: "reset_camera",
   });
 });
+
+test("local navigation supersedes a delayed ISS move but preserves coordinates and a chart", async (t) => {
+  const position = { latitude: 1, longitude: 2 };
+  t.mock.method(globalThis, "fetch", async () => Response.json(position));
+  const tools = session();
+  const chart = {
+    title: "Distances",
+    chart: "bar",
+    data: [{ label: "Earth", value: "1" }],
+  };
+  const response = tools.handleResponse({
+    status: "completed",
+    output: [
+      call("iss", "get_iss_position"),
+      call("earth", "focus_planet", { planet: "Earth" }),
+      call("chart", "display_data", chart),
+    ],
+  });
+  tools.onNavigation();
+  await response;
+  assert.deepEqual(tools.scenes, [[{ name: "display_data", chart }]]);
+  const [iss, earth] = tools.events;
+  assert.equal(iss.type, "conversation.item.create");
+  assert.deepEqual(JSON.parse(iss.item.output), { issPosition: position });
+  assert.equal(earth.type, "conversation.item.create");
+  assert.equal(JSON.parse(earth.item.output).skipped, true);
+  await tools.handleResponse({
+    status: "completed",
+    output: [call("fresh", "get_iss_position")],
+  });
+  assert.deepEqual(tools.scenes[1], [{ name: "get_iss_position" }]);
+});
+
+test("an unavailable ISS position falls back to an explicit Earth request", async (t) => {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(null, { status: 502 }),
+  );
+  const { scenes, events } = await run([
+    call("iss", "get_iss_position"),
+    call("earth", "focus_planet", { planet: "Earth" }),
+  ]);
+  assert.deepEqual(scenes, [[{ name: "focus_planet", planet: "Earth" }]]);
+  assert.equal(events[0].type, "conversation.item.create");
+  assert.ok(JSON.parse(events[0].item.output).error);
+});

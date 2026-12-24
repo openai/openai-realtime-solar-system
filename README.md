@@ -48,9 +48,9 @@ The first visit downloads a large Spline scene. Microphone access requires local
 
 ### Starting a session
 
-Click the Wi-Fi icon and grant microphone access. When the icon turns green, start talking. The microphone button stops and resumes capture. Click the Wi-Fi icon again to cancel a pending connection or disconnect.
+Click the Wi-Fi icon and grant microphone access. The microphone turns green as soon as local capture starts. You can mute while the Wi-Fi icon is still spinning. When Wi-Fi turns green, the call is ready and your mute choice stays in effect. Click the Wi-Fi icon again to cancel or disconnect.
 
-After a pointer click, Space and Enter control the scene. Use Tab to focus a button and Space or Enter to activate it with the keyboard.
+With the scene focused, press M for orbit view or Enter to return. Both keep an open chart visible. Space resets the scene and closes the chart. Use Tab to focus a button and Space or Enter to activate it with the keyboard.
 
 ## Development checks
 

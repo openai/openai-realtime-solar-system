@@ -26,6 +26,8 @@ const colors = [
   "#34d399",
   "#fb7185",
   "#fda4af",
+  "#67e8f9",
+  "#a3e635",
 ];
 const axis = { ticks: { color: "#fff" }, grid: { color: "#ffffff26" } };
 
@@ -45,7 +47,7 @@ export default function Chart({
   };
 
   return (
-    <div className="relative mt-4 h-60">
+    <div className="relative mt-2 h-60 min-h-24">
       {chart === "pie" ? (
         <Pie
           aria-label={title}

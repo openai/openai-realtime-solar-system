@@ -1,43 +1,68 @@
 import Spline from "@splinetool/react-spline";
 import type { Application } from "@splinetool/runtime";
 import { type Dispatch, useEffect, useMemo, useState } from "react";
-import ChartPanel from "@/components/charts/panel";
 import ViewBoundary from "@/components/view-boundary";
 import { createCameraController } from "@/lib/scene-camera";
 import type { SceneView, ViewUpdate } from "@/lib/scene-view";
 import "./scene.css";
 
-function SolarCanvas({ camera }: Pick<SceneView, "camera">) {
+interface CanvasProps {
+  camera: SceneView["camera"];
+  onNavigation: () => void;
+}
+
+function SolarCanvas({ camera, onNavigation }: CanvasProps) {
   const [spline, setSpline] = useState<Application | null>(null);
   const controller = useMemo(
-    () => spline && createCameraController(spline),
-    [spline],
+    () => spline && createCameraController(spline, onNavigation),
+    [spline, onNavigation],
   );
   useEffect(() => controller?.apply(camera), [camera, controller]);
 
   return (
-    <Spline
-      scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
-      onLoad={setSpline}
-    />
+    <>
+      {!spline && (
+        <p
+          role="status"
+          className="absolute inset-x-0 top-1/2 text-center text-sm text-slate-200"
+        >
+          Loading solar system…
+        </p>
+      )}
+      <Spline
+        scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
+        onLoad={setSpline}
+      />
+    </>
   );
 }
 
 export default function Scene({
-  view,
+  camera,
+  onNavigation,
   dispatch,
-}: {
-  view: SceneView;
+}: CanvasProps & {
   dispatch: Dispatch<ViewUpdate>;
 }) {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      const key = event.code;
+      const key = event.code === "NumpadEnter" ? "Enter" : event.code;
       if (!["KeyM", "Space", "Enter", "KeyD", "Escape"].includes(key)) return;
       // Spline listens globally. Keep native button activation and camera
       // shortcuts mutually exclusive, even when a button has keyboard focus.
       event.stopPropagation();
+      // A held Enter activates native buttons on each keydown, even after
+      // the first activation changes Mute to Unmute or Disconnect to Connect.
+      if (
+        key === "Enter" &&
+        event.repeat &&
+        event.target instanceof Element &&
+        event.target.closest("button")
+      ) {
+        event.preventDefault();
+        return;
+      }
       if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing)
         return;
       if (
@@ -52,12 +77,15 @@ export default function Scene({
       if (event.repeat) return;
       switch (key) {
         case "KeyM":
-          dispatch([{ name: "show_orbit" }]);
+          onNavigation();
+          dispatch("orbit_camera");
           break;
         case "Space":
+          onNavigation();
           dispatch([{ name: "reset_camera" }]);
           break;
         case "Enter":
+          if (camera?.name === "show_orbit") onNavigation();
           dispatch("main_camera");
           break;
         default:
@@ -66,7 +94,7 @@ export default function Scene({
     };
     window.addEventListener("keydown", handleKey, true);
     return () => window.removeEventListener("keydown", handleKey, true);
-  }, [dispatch]);
+  }, [camera?.name, dispatch, onNavigation]);
 
   return (
     <div className="size-full relative scene-bg">
@@ -84,15 +112,8 @@ export default function Scene({
           </div>
         }
       >
-        <SolarCanvas camera={view.camera} />
+        <SolarCanvas camera={camera} onNavigation={onNavigation} />
       </ViewBoundary>
-      {view.chart && (
-        <ChartPanel
-          key={view.chartId}
-          chart={view.chart}
-          onClose={() => dispatch("dismiss_chart")}
-        />
-      )}
     </div>
   );
 }

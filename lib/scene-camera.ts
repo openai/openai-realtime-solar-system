@@ -106,7 +106,8 @@ export function createCameraController(
     | "addEventListener"
     | "removeEventListener"
   > &
-    Scene,
+    Scene & { canvas: EventTarget },
+  onNavigation: () => void,
 ) {
   const shown = new Set<string>();
   let overhead = false;
@@ -143,7 +144,7 @@ export function createCameraController(
       if (moons.length) timer = setTimeout(() => reveal(moons), 100);
     }
 
-    if (camera) selectCamera(camera.name === "show_orbit");
+    selectCamera(camera?.name === "show_orbit");
     switch (camera?.name) {
       case "reset_camera":
         scene.emitEvent("mouseDown", "trigger_reset");
@@ -170,11 +171,26 @@ export function createCameraController(
     const onClick = ({ target: { name } }: SplineEvent) => {
       if (!PLANETS.includes(name) && name !== "ISS") return;
       cancel();
+      onNavigation();
       selectCamera(false);
       planet(name, true);
     };
+    // Once the user takes control, a resize must not reapply the initial
+    // pose. Keep revealing any remaining moons while the user rotates.
+    function takeControl() {
+      cancelFrame?.();
+      cancelFrame = undefined;
+      onNavigation();
+    }
+    function onDrag(event: Event) {
+      if ((event as PointerEvent).buttons) takeControl();
+    }
+    scene.canvas.addEventListener("pointermove", onDrag);
+    scene.canvas.addEventListener("wheel", takeControl);
     scene.addEventListener("mouseDown", onClick);
     return () => {
+      scene.canvas.removeEventListener("pointermove", onDrag);
+      scene.canvas.removeEventListener("wheel", takeControl);
       scene.removeEventListener("mouseDown", onClick);
       cancel();
     };
