@@ -14,7 +14,7 @@ const Logs: React.FC<LogsProps> = ({ messages }) => {
   };
 
   return (
-    <div className="absolute top-4 left-4">
+    <div className="absolute top-4 left-4 z-20">
       <button
         type="button"
         aria-label="Open logs"
@@ -26,12 +26,11 @@ const Logs: React.FC<LogsProps> = ({ messages }) => {
       </button>
       <div
         inert={!isConsoleOpen}
-        className={`fixed top-0 left-0 h-screen bg-slate-900 font-mono text-white transform ${
+        className={`fixed top-0 left-0 h-dvh w-full max-w-[350px] bg-slate-900 font-mono text-white transform ${
           isConsoleOpen ? "translate-x-0" : "-translate-x-full"
         } transition-transform duration-300 ease-in-out`}
-        style={{ width: "350px" }}
       >
-        <div className="p-4">
+        <div className="flex h-full flex-col p-4">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold">Logs</h2>
             <button
@@ -43,11 +42,12 @@ const Logs: React.FC<LogsProps> = ({ messages }) => {
               <SidebarClose />
             </button>
           </div>
-          <div className="h-[90vh] overflow-x-scroll overflow-y-scroll">
+          <div className="overflow-auto">
             <pre className="mt-4 text-xs">
-              {messages
-                .map((message) => JSON.stringify(message, null, 2))
-                .join("\n\n")}
+              {isConsoleOpen &&
+                messages
+                  .map((message) => JSON.stringify(message, null, 2))
+                  .join("\n\n")}
             </pre>
           </div>
         </div>

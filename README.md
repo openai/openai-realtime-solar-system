@@ -4,11 +4,9 @@
 ![NextJS](https://img.shields.io/badge/Built_with-NextJS-blue)
 ![OpenAI API](https://img.shields.io/badge/Powered_by-OpenAI_API-orange)
 
-This demo showcases how to use the [OpenAI Realtime API](https://platform.openai.com/docs/guides/realtime) to interact through voice with a 3D scene (built with [Spline](https://spline.design/)), in this case a scene representing the solar system.
+Explore a 3D [Spline](https://spline.design/) solar system by voice. The demo uses [GPT-Realtime-2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1/) with the `marin` voice and low reasoning effort. [Function calling](https://developers.openai.com/api/docs/guides/realtime-conversations/) moves the camera, shows moons, draws charts, and looks up the ISS.
 
-It is implemented using the [Realtime + WebRTC integration](https://developers.openai.com/api/docs/guides/realtime-webrtc/) and uses [function calling](https://developers.openai.com/api/docs/guides/realtime-conversations/) to trigger actions in the app.
-
-The demo uses [GPT-Realtime-2.1](https://developers.openai.com/api/docs/models/gpt-realtime-2.1/) with the `marin` voice and low reasoning effort to keep spoken responses quick.
+The browser sends a [WebRTC offer](https://developers.openai.com/api/docs/guides/voice-webrtc?api=realtime) to `POST /api/session`. The server uses the [OpenAI Node SDK](https://github.com/openai/openai-node) to create the call with the model, voice, instructions, and tools. Only the SDP answer goes back to the browser. Audio and events then flow directly between the browser and OpenAI.
 
 ![screenshot](./public/screenshot.jpg)
 
@@ -27,11 +25,13 @@ Use [Node.js](https://nodejs.org/) 22 or newer with npm. The project defaults to
 
 2. **Set your API key**
 
-   Follow the [OpenAI quickstart](https://platform.openai.com/docs/quickstart) to get an API key. Set `OPENAI_API_KEY` in your environment or add it to `.env.local` in the project root.
+   Get an API key using the [OpenAI quickstart](https://developers.openai.com/api/docs/quickstart/). Set `OPENAI_API_KEY` in the server environment or copy the example and fill in the key in `.env.local`.
 
-   ```dotenv
-   OPENAI_API_KEY=<your_api_key>
+   ```bash
+   cp .env.example .env.local
    ```
+
+   Keep the key private. Never prefix it with `NEXT_PUBLIC_`.
 
 3. **Install dependencies and run the app**
 
@@ -42,22 +42,19 @@ Use [Node.js](https://nodejs.org/) 22 or newer with npm. The project defaults to
 
    The app will be available at [http://localhost:3000](http://localhost:3000).
 
-**Note:** the 1st time you load the app, the scene can take a while to load (it's heavy!). The subsequent loads should be faster as it will be cached.
+The first visit downloads a large Spline scene. Microphone access requires localhost or HTTPS.
+
+**Before deploying publicly**, add authentication and rate limits to `POST /api/session`. The demo has no sign-in. Anyone who can reach this endpoint can start billable sessions. The ISS lookup uses Open Notify over HTTP and validates numeric coordinates. Use it only for demonstrations.
 
 ### Starting a session
 
-To start a new Realtime session, wait for the page to load, then click the Wi-Fi icon in the top right corner of the app.
-Once it turns green, you can start talking to the model.
-
-You can use the mic icon right next to it to toggle the microphone on and off. When you start the session, it will automatically turn on, but you can turn it off to mute yourself while the session is running.
-
-Click the Wi-Fi icon again to stop the session and reset the conversation.
+Click the Wi-Fi icon and grant microphone access. When the icon turns green, start talking. The microphone button stops and resumes capture. Click the Wi-Fi icon again to cancel a pending connection or disconnect.
 
 ## Development checks
 
 Use TypeScript and ES modules for application code, tests, and scripts. Keep the Tailwind plugin in `postcss.config.json` so both Turbopack and Webpack can load it.
 
-[GitHub Actions](.github/workflows/ci.yml) runs these checks on Node.js 22, 24, and 26 for pull requests and pushes to `main`. To run them locally after `npm ci`, use the following commands. The tests mock external requests, so you can run all checks without an OpenAI API key.
+[GitHub Actions](.github/workflows/ci.yml) runs these checks on Node.js 22, 24, and 26 for pull requests and pushes to `main`. After `npm ci`, run all four checks with `npm run check` or run them individually. The tests mock external requests, so all checks work without an OpenAI API key.
 
 ```bash
 npm run lint
@@ -76,13 +73,11 @@ The demo is configured with instructions prompting the model to answer any quest
 
 ### Configured interactions
 
-More specifically, the following interactions trigger animations:
-
-🪐 Asking about a **specific planet** or clicking it in the scene moves the camera to that object. The hosted Spline scene supports the Sun, Earth, Mercury, Mars, Jupiter, Saturn, Neptune, and Pluto. Its Venus and Uranus animations reference missing camera states, so Spline 2 logs two `Missing property` messages when it loads.
+🪐 Asking about a **specific planet** or clicking it in the scene moves the camera to that object. The hosted Spline scene supports the Sun, Earth, Mercury, Mars, Jupiter, Saturn, Neptune, and Pluto. The guide can discuss Venus and Uranus without moving the camera. Their animations reference missing camera states in the hosted scene, so Spline logs two `Missing property` messages on load.
 
 🌕 Asking about **moons** will trigger the moons to appear if they have been set up in the spline scene (works with Pluto's moons and Jupiter's galilean moons).
 
-📊 Asking about **data** that can be represented with a chart will result in a chart being displayed in the UI (bar chart or pie chart).
+📊 Asking about **data** can display a bar or pie chart. Use the close button, D, or Escape to dismiss the chart.
 
 🛰️ Asking about the position of the **ISS** will result in the ISS position being fetched and the ISS being displayed in the spline scene with the corresponding animation.
 
@@ -109,27 +104,9 @@ Here is an example flow that showcases the different interactions:
 
 ## Customization
 
-This demo is just an example of how to use Function Calling with the Realtime API to trigger actions in an application, including sending events to a spline scene.
-
-You can read more about how to build your own scene in the [Spline documentation](https://docs.spline.design/doc). You can then change the scene url in the `components/scene.tsx` file.
-
-```html
-<Spline
-  scene="https://prod.spline.design/<scene_id>/scene.splinecode"
-  onLoad="{onLoad}"
-/>
-```
-
-If you want to use your own scene, make sure to configure trigger events in the spline scene, and update the code to trigger the events in the `components/scene.tsx` file.
-
-For example, you can add to any object in your scene a `mouseDown` event that will trigger an animation. You can then trigger this event in the `components/scene.tsx` file by calling `spline.current.emitEvent("mouseDown", "object_name")`.
-
-You can also update:
-
-- The instructions in the `lib/config.ts` file to change the behavior of the model
-- The model in [lib/constants.ts](lib/constants.ts) and [reasoning effort](https://developers.openai.com/api/docs/guides/realtime-models-prompting/) in [app/api/session/route.ts](app/api/session/route.ts)
-- The tools the model has access to in the `lib/config.ts` file
-- The [voice](https://developers.openai.com/api/docs/guides/realtime-conversations/#voice-options) in the `lib/config.ts` file
+- Change the [model, voice, instructions and tools](lib/config.ts) or adjust [reasoning effort](https://developers.openai.com/api/docs/guides/realtime-models-prompting/) in [the session route](app/api/session/route.ts).
+- For a different [Spline scene](https://docs.spline.design/doc), edit the scene URL in [components/scene.tsx](components/scene.tsx). Configure `mouseDown` triggers for its objects and update the supported names in [lib/constants.ts](lib/constants.ts).
+- When adding tools, update [the argument validation and tool results](lib/realtime-tools.ts) and [the scene actions](components/scene.tsx) together.
 
 ## License
 

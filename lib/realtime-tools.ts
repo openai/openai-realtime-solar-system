@@ -1,5 +1,12 @@
-import type { ChartData } from "@/lib/components-mapping";
-import { MOONS, PLANETS } from "@/lib/config";
+import { MOONS, PLANETS } from "@/lib/constants";
+import { isDecimal, parsePosition } from "@/lib/coordinates";
+
+export type ChartData = {
+  title: string;
+  text?: string;
+  chart: "bar" | "pie";
+  data: { label: string; value: string }[];
+};
 
 export type SceneAction =
   | { name: "focus_planet"; planet: string }
@@ -47,13 +54,38 @@ function isAnswer(item: unknown) {
   );
 }
 
-// Match the decimal values the charts can render, including scientific notation.
-function isDecimal(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) &&
-    Number.isFinite(Number(value))
-  );
+function isChartData(args: Record<string, unknown>): args is ChartData {
+  const { chart, title, text, data } = args;
+  if (chart !== "bar" && chart !== "pie") return false;
+  if (typeof title !== "string" || !title.trim()) return false;
+  if (text !== undefined && typeof text !== "string") return false;
+  if (
+    Object.keys(args).some(
+      (key) => !["chart", "title", "text", "data"].includes(key),
+    )
+  )
+    return false;
+  if (!Array.isArray(data) || !data.length) return false;
+
+  const labels = new Set<string>();
+  let total = 0;
+  for (const point of data) {
+    if (
+      typeof point?.label !== "string" ||
+      !isDecimal(point.value) ||
+      Object.keys(point).length !== 2
+    )
+      return false;
+    const label = point.label.trim();
+    if (!label || labels.has(label)) return false;
+    labels.add(label);
+    if (chart === "pie") {
+      const value = Number(point.value);
+      if (value < 0) return false;
+      total += value;
+    }
+  }
+  return chart === "bar" || (total > 0 && Number.isFinite(total));
 }
 
 function parseAction(name: string, raw: string): SceneAction | undefined {
@@ -61,10 +93,12 @@ function parseAction(name: string, raw: string): SceneAction | undefined {
   if (!args || typeof args !== "object" || Array.isArray(args)) return;
   switch (name) {
     case "focus_planet":
-      if (PLANETS.includes(args.planet)) return { name, planet: args.planet };
+      if (Object.keys(args).length === 1 && PLANETS.includes(args.planet))
+        return { name, planet: args.planet };
       break;
     case "show_moons":
       if (
+        Object.keys(args).length === 1 &&
         Array.isArray(args.moons) &&
         args.moons.length > 0 &&
         args.moons.length <= MOONS.length &&
@@ -75,41 +109,13 @@ function parseAction(name: string, raw: string): SceneAction | undefined {
       }
       break;
     case "display_data":
-      if (
-        (args.chart === "bar" || args.chart === "pie") &&
-        typeof args.title === "string" &&
-        args.title.trim() &&
-        (args.text === undefined || typeof args.text === "string") &&
-        Array.isArray(args.data) &&
-        args.data.length > 0 &&
-        args.data.every(
-          (point: { label: unknown; value: unknown }) =>
-            typeof point?.label === "string" &&
-            point.label.trim() &&
-            isDecimal(point.value) &&
-            (args.chart !== "pie" || Number(point.value) >= 0),
-        )
-      ) {
-        return { name, chart: args };
-      }
+      if (isChartData(args)) return { name, chart: args };
       break;
     case "get_iss_position":
     case "show_orbit":
     case "reset_camera":
       if (Object.keys(args).length === 0) return { name };
   }
-}
-
-function coordinate(value: unknown, limit: number) {
-  const number = isDecimal(value) ? Number(value) : value;
-  if (
-    typeof number !== "number" ||
-    !Number.isFinite(number) ||
-    Math.abs(number) > limit
-  ) {
-    throw new Error("Invalid ISS coordinates");
-  }
-  return number;
 }
 
 async function getIssPosition(signal: AbortSignal) {
@@ -121,11 +127,7 @@ async function getIssPosition(signal: AbortSignal) {
   try {
     const response = await fetch("/api/iss", { signal: request.signal });
     if (!response.ok) throw new Error("ISS lookup failed");
-    const position = await response.json();
-    return {
-      latitude: coordinate(position?.latitude, 90),
-      longitude: coordinate(position?.longitude, 180),
-    };
+    return parsePosition(await response.json());
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);

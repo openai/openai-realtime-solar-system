@@ -270,3 +270,37 @@ test("invalid coordinates never reach the model or the scene", async (t) => {
     });
   }
 });
+
+test("camera tools only accept arguments supported by the hosted scene", async () => {
+  const { scenes, events } = await run([
+    call("venus", "focus_planet", { planet: "Venus" }),
+    call("uranus", "focus_planet", { planet: "Uranus" }),
+    call("extra", "focus_planet", { planet: "Earth", unexpected: true }),
+    call("earth", "focus_planet", { planet: "Earth" }),
+  ]);
+  assert.deepEqual(scenes, [[{ name: "focus_planet", planet: "Earth" }]]);
+  for (const event of events.slice(0, 3)) {
+    assert.equal(event.type, "conversation.item.create");
+    assert.ok(JSON.parse(event.item.output).error);
+  }
+});
+
+test("pie charts reject duplicate labels, zero totals and overflow while bar charts accept zero", async () => {
+  const pie = { title: "Test", chart: "pie" };
+  const zero = { label: "A", value: "0" };
+  const huge = { label: "B", value: "1e308" };
+  const bar = { ...pie, chart: "bar", data: [zero] };
+  const { scenes } = await run([
+    call("duplicate", "display_data", {
+      ...pie,
+      data: [huge, { label: " B ", value: "1" }],
+    }),
+    call("empty", "display_data", { ...pie, data: [zero] }),
+    call("overflow", "display_data", {
+      ...pie,
+      data: [huge, { ...huge, label: "A" }],
+    }),
+    call("valid", "display_data", bar),
+  ]);
+  assert.deepEqual(scenes, [[{ name: "display_data", chart: bar }]]);
+});
