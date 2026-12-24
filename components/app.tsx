@@ -1,33 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import Controls from "@/components/controls";
 import Logs from "@/components/logs";
-import Scene, { type ToolCall } from "@/components/scene";
+import Scene from "@/components/scene";
 import { INSTRUCTIONS, TOOLS } from "@/lib/config";
 import { REALTIME_CALLS_URL } from "@/lib/constants";
-
-type ToolCallOutput = {
-  response: string;
-  issPosition?: unknown;
-};
-
-type FunctionCall = ToolCall & { type: "function_call"; call_id: string };
-
-function isFunctionCall(output: unknown): output is FunctionCall {
-  return (
-    typeof output === "object" &&
-    output !== null &&
-    "type" in output &&
-    output.type === "function_call" &&
-    "call_id" in output &&
-    typeof output.call_id === "string" &&
-    "name" in output &&
-    typeof output.name === "string" &&
-    "arguments" in output &&
-    typeof output.arguments === "string"
-  );
-}
+import { createToolHandler, type SceneAction } from "@/lib/realtime-tools";
 
 type RealtimeClientSecret = {
   value: string;
@@ -37,9 +22,13 @@ type RealtimeClientSecret = {
   };
 };
 
+function stopTracks(stream: MediaStream | null) {
+  for (const track of stream?.getTracks() ?? []) track.stop();
+}
+
 export default function App() {
   const [logs, setLogs] = useState<unknown[]>([]);
-  const [toolCall, setToolCall] = useState<ToolCall | null>(null);
+  const [actions, setActions] = useState<SceneAction[]>([]);
   const [isSessionStarted, setIsSessionStarted] = useState(false);
   const [isSessionActive, setIsSessionActive] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -47,9 +36,8 @@ export default function App() {
   const [dataChannel, setDataChannel] = useState<RTCDataChannel | null>(null);
   const peerConnection = useRef<RTCPeerConnection | null>(null);
   const audioElement = useRef<HTMLAudioElement | null>(null);
-  const [audioStream, setAudioStream] = useState<MediaStream | null>(null);
-  const audioTransceiver = useRef<RTCRtpTransceiver | null>(null);
-  const tracks = useRef<RTCRtpSender[] | null>(null);
+  const audioStream = useRef<MediaStream | null>(null);
+  const audioSender = useRef<RTCRtpSender | null>(null);
 
   // Start a new realtime session
   async function startSession() {
@@ -97,15 +85,11 @@ export default function App() {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
         });
-        const activeStream = stream;
-        setAudioStream(activeStream);
-
-        activeStream.getTracks().forEach((track) => {
-          const sender = activePeerConnection.addTrack(track, activeStream);
-          if (sender) {
-            tracks.current = [...(tracks.current || []), sender];
-          }
-        });
+        audioStream.current = stream;
+        audioSender.current = activePeerConnection.addTrack(
+          stream.getAudioTracks()[0],
+          stream,
+        );
 
         // Set up data channel for sending and receiving events
         const dc = activePeerConnection.createDataChannel("oai-events");
@@ -138,10 +122,10 @@ export default function App() {
       }
     } catch (error) {
       console.error("Error starting session:", error);
-      for (const track of stream?.getTracks() ?? []) track.stop();
+      stopTracks(stream);
       pc?.close();
-      tracks.current = null;
-      setAudioStream(null);
+      audioSender.current = null;
+      audioStream.current = null;
       setDataChannel(null);
       setIsSessionStarted(false);
       setIsSessionActive(false);
@@ -161,71 +145,41 @@ export default function App() {
     setIsSessionStarted(false);
     setIsSessionActive(false);
     setDataChannel(null);
-    setToolCall(null);
+    setActions([]);
     peerConnection.current = null;
-    for (const track of audioStream?.getTracks() ?? []) track.stop();
-    setAudioStream(null);
-    setIsListening(false);
-    audioTransceiver.current = null;
-    tracks.current = null;
+    audioSender.current = null;
+    stopRecording();
     if (audioElement.current) {
       audioElement.current.srcObject = null;
     }
   }
 
-  // Grabs a new mic track and replaces the placeholder track in the transceiver
   async function startRecording() {
+    const sender = audioSender.current;
+    if (!sender || audioStream.current) return;
+    let stream: MediaStream | null = null;
     try {
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-      });
-      setAudioStream(newStream);
-
-      // If we already have an audioSender, just replace its track:
-      if (tracks.current) {
-        const micTrack = newStream.getAudioTracks()[0];
-        tracks.current.forEach((sender) => {
-          sender.replaceTrack(micTrack);
-        });
-      } else if (peerConnection.current) {
-        // Fallback if audioSender somehow didn't get set
-        newStream.getTracks().forEach((track) => {
-          const sender = peerConnection.current?.addTrack(track, newStream);
-          if (sender) {
-            tracks.current = [...(tracks.current || []), sender];
-          }
-        });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Permission may arrive after disconnect, reconnect, or another unmute.
+      if (audioSender.current !== sender || audioStream.current) {
+        stopTracks(stream);
+        return;
       }
-
-      setIsListening(true);
-      console.log("Microphone started.");
+      audioStream.current = stream;
+      await sender.replaceTrack(stream.getAudioTracks()[0]);
+      if (audioStream.current === stream) setIsListening(true);
     } catch (error) {
+      stopTracks(stream);
+      if (audioStream.current === stream) audioStream.current = null;
       console.error("Error accessing microphone:", error);
     }
   }
 
-  // Replaces the mic track with a placeholder track
   function stopRecording() {
+    // Keep the negotiated sender so we can replace its ended track on unmute.
+    stopTracks(audioStream.current);
+    audioStream.current = null;
     setIsListening(false);
-
-    // Stop existing mic tracks so the user’s mic is off
-    for (const track of audioStream?.getTracks() ?? []) track.stop();
-    setAudioStream(null);
-
-    // Replace with a placeholder (silent) track
-    if (tracks.current) {
-      const placeholderTrack = createEmptyAudioTrack();
-      tracks.current.forEach((sender) => {
-        sender.replaceTrack(placeholderTrack);
-      });
-    }
-  }
-
-  // Creates a placeholder track that is silent
-  function createEmptyAudioTrack(): MediaStreamTrack {
-    const audioContext = new AudioContext();
-    const destination = audioContext.createMediaStreamDestination();
-    return destination.stream.getAudioTracks()[0];
   }
 
   // Send a message to the model
@@ -245,50 +199,31 @@ export default function App() {
     [dataChannel],
   );
 
+  const onChannelClose = useEffectEvent(stopSession);
+
   // Attach event listeners to the data channel when a new one is created
   useEffect(() => {
-    async function handleToolCall(toolCall: FunctionCall) {
-      console.log("Tool call:", toolCall);
-      setToolCall(toolCall);
-
-      // TOOL CALL HANDLING
-      // Initialize toolCallOutput with a default response
-      const toolCallOutput: ToolCallOutput = {
-        response: `Tool call ${toolCall.name} executed successfully.`,
-      };
-
-      // Handle special tool calls
-      if (toolCall.name === "get_iss_position") {
-        const issPosition = await fetch("/api/iss").then((response) =>
-          response.json(),
-        );
-        console.log("ISS position:", issPosition);
-        toolCallOutput.issPosition = issPosition;
-      }
-
-      sendClientEvent({
-        type: "conversation.item.create",
-        item: {
-          type: "function_call_output",
-          call_id: toolCall.call_id,
-          output: JSON.stringify(toolCallOutput),
-        },
-      });
-
-      // Force a model response to make sure it responds after certain tool calls
-      if (
-        toolCall.name === "get_iss_position" ||
-        toolCall.name === "display_data"
-      ) {
-        sendClientEvent({
-          type: "response.create",
-        });
-      }
-    }
-
     if (dataChannel) {
+      const tools = createToolHandler(setActions, sendClientEvent);
       const handleMessage = (e: MessageEvent) => {
-        const event = JSON.parse(e.data);
+        let event: {
+          type: string;
+          response?: { status: string; output: unknown[] };
+        };
+        try {
+          event = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        if (!event) return;
+
+        if (
+          event.type === "input_audio_buffer.speech_started" ||
+          event.type === "response.created"
+        ) {
+          tools.cancel();
+          return;
+        }
 
         if (event.type === "error") {
           console.error("Realtime error:", event);
@@ -296,16 +231,11 @@ export default function App() {
           return;
         }
 
-        if (event.type === "response.done") {
-          const outputs: unknown[] = event.response?.output ?? [];
-          const functionCall = outputs.find(isFunctionCall);
-
-          if (outputs.length > 0) {
+        if (event.type === "response.done" && event.response) {
+          const outputs = event.response.output;
+          if (Array.isArray(outputs) && outputs.length > 0) {
             setLogs((prev) => [...outputs, ...prev]);
-          }
-
-          if (functionCall) {
-            void handleToolCall(functionCall);
+            void tools.handleResponse(event.response);
           }
         }
       };
@@ -333,8 +263,15 @@ export default function App() {
 
       // Set session active when the data channel is opened
       dataChannel.addEventListener("open", handleOpen);
+      const handleClose = () => {
+        tools.cancel();
+        onChannelClose();
+      };
+      dataChannel.addEventListener("close", handleClose);
 
       return () => {
+        tools.cancel();
+        dataChannel.removeEventListener("close", handleClose);
         dataChannel.removeEventListener("message", handleMessage);
         dataChannel.removeEventListener("open", handleOpen);
       };
@@ -365,7 +302,7 @@ export default function App() {
 
   return (
     <div className="relative size-full">
-      <Scene toolCall={toolCall} />
+      <Scene actions={actions} />
       <Controls
         handleConnectClick={handleConnectClick}
         handleMicToggleClick={handleMicToggleClick}

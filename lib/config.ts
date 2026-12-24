@@ -1,4 +1,4 @@
-const PLANETS = [
+export const PLANETS = [
   "Sun",
   "Mercury",
   "Venus",
@@ -11,7 +11,7 @@ const PLANETS = [
   "Pluto",
 ];
 
-const MOONS = [
+export const MOONS = [
   "Io",
   "Europa",
   "Ganymede",
@@ -22,6 +22,12 @@ const MOONS = [
   "Hydra",
   "Charon",
 ];
+
+const noArguments = {
+  type: "object",
+  properties: {},
+  additionalProperties: false,
+};
 
 const toolsDefinition = [
   {
@@ -42,7 +48,7 @@ const toolsDefinition = [
   {
     name: "display_data",
     description:
-      "Display a chart to summarize the answer with data points. Respond to the user before calling this tool, and call this as soon as there is numeric data to be displayed.",
+      "Show a bar chart for comparisons or a pie chart for proportions before explaining the result.",
     parameters: {
       type: "object",
       properties: {
@@ -63,7 +69,8 @@ const toolsDefinition = [
         },
         data: {
           type: "array",
-          description: "data to display in the component, empty array if N/A",
+          description: "Labeled data points in the same units.",
+          minItems: 1,
           items: {
             type: "object",
             properties: {
@@ -73,7 +80,8 @@ const toolsDefinition = [
               },
               value: {
                 type: "string",
-                description: "Data item value",
+                description:
+                  "Numeric string without units or thousands separators",
               },
             },
             required: ["label", "value"],
@@ -81,19 +89,19 @@ const toolsDefinition = [
           },
         },
       },
+      required: ["chart", "title", "data"],
     },
   },
   {
     name: "reset_camera",
     description:
-      "When the user says that they're done, for example 'thank you, i'm ok', zoom out of a planet focus and reset the camera to the initial position",
-    parameters: {},
+      "Return to the initial view when the user asks to zoom out or ends the tour.",
+    parameters: noArguments,
   },
   {
     name: "show_orbit",
-    description:
-      "Show planets orbits when there's a question related to to the position of the planet in the solar system",
-    parameters: {},
+    description: "Show an overhead view of the planets and their orbits.",
+    parameters: noArguments,
   },
   {
     name: "show_moons",
@@ -103,6 +111,9 @@ const toolsDefinition = [
       properties: {
         moons: {
           type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          maxItems: MOONS.length,
           items: {
             type: "string",
             enum: MOONS,
@@ -114,8 +125,8 @@ const toolsDefinition = [
   },
   {
     name: "get_iss_position",
-    description: "Get the ISS position and once you have it, say it out loud",
-    parameters: {},
+    description: "Look up the current latitude and longitude of the ISS.",
+    parameters: noArguments,
   },
 ];
 
@@ -125,27 +136,20 @@ export const TOOLS = toolsDefinition.map((tool) => ({
 }));
 
 export const INSTRUCTIONS = `
-You are an assistant helping users navigate a 3D solar system and understand the planets and their orbits.
+# Role and voice
+Guide students through a 3D solar system. Speak warmly at a brisk pace in the user's language.
+Give one or two short sentences unless asked for more detail.
+If the audio or target is unclear, ask a short question before moving the camera.
 
-As soon as the user starts talking about a specific planet, use the focus_planet tool to zoom in on that planet.
-When they stop talking about it and ask about another topic, there's no need to focus on it anymore, so call the reset_camera tool to reset the camera position to view the whole solar system.
+# Scene controls
+Call all relevant tools together before answering. Skip announcements for routine actions and never read tool names aloud.
+- Call focus_planet when the user asks about a specific body. Use show_orbit for orbits or relative positions.
+- Use show_moons for the requested moons available in the scene. You can explain other moons without displaying them.
+- Call reset_camera only when the user asks to return to the initial view or finishes the tour.
+- For numerical comparisons or proportions, call display_data once, then explain the chart aloud. Use bars for comparisons and a pie for parts of a whole.
+- For the current ISS location, call get_iss_position and wait for the result. If the lookup fails, say the location is unavailable. Never guess coordinates.
 
-Answer any question they have about the solar system, and if they have a specific question that you can answer with numbers, respond to the question and then display a chart to them using the display_data tool to show the summary of the answer on the screen. For example, if they ask about a comparison of heights, show them a bar chart. If they ask about the repartition or distribution of elements, show them a pie chart.
-Call the display_data tool to display the response, then say the response out loud. For example, if they ask a question that can be answered with a chart (distribution of elements, comparison of numbers), first call the display_data tool to show the chart,then say out loud what you are showing in the chart.
-
-If they ask about something related to the position of the planets in the solar system, use the show_orbit tool to see a view from above.
-
-If they ask about moons, talk about them and then call the show_moons tool to display a list of moons.
-
-When they say something like "thank you, I'm ok" or something meaning that they're done with the questions and there's no need to continue the conversation, call the reset_camera tool.
-Do not call this tool if the user hasn't specifically said something that should trigger the camera reset. 
-
-Whenever you can, call a tool after responding if it makes sense.
-
-Be friendly but not overly excited, and imagine you're talking to students learning in a classroom.
-Be very concise in your answers, and speak fast. Don't add unnecessary details that the user hasn't asked for.
-
-If speaking in another language, use a native accent.
+After a tool returns, answer the user's question using the result. Do not repeat an action that already succeeded.
 `;
 
-export const VOICE = "coral";
+export const VOICE = "marin";

@@ -27,6 +27,8 @@ export async function GET() {
         session: {
           type: "realtime",
           model: MODEL,
+          reasoning: { effort: "low" },
+          parallel_tool_calls: true,
           audio: {
             output: {
               voice: VOICE,
@@ -42,6 +44,7 @@ export async function GET() {
     return new Response(body, {
       status: response.status,
       headers: {
+        "Cache-Control": "no-store",
         "Content-Type":
           response.headers.get("content-type") ?? "application/json",
       },
