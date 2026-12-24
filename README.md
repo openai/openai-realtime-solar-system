@@ -75,7 +75,7 @@ The demo is configured with instructions prompting the model to answer any quest
 
 🪐 Asking about a **specific planet** or clicking it in the scene moves the camera to that object. The hosted Spline scene supports the Sun, Earth, Mercury, Mars, Jupiter, Saturn, Neptune, and Pluto. The guide can discuss Venus and Uranus without moving the camera. Their animations reference missing camera states in the hosted scene, so Spline logs two `Missing property` messages on load.
 
-🌕 Asking about **moons** will trigger the moons to appear if they have been set up in the spline scene (works with Pluto's moons and Jupiter's galilean moons).
+🌕 Try “Zoom in on Jupiter’s **moons**” to see Io, Europa, Ganymede, and Callisto together. Then say “Zoom in on Europa” for a close-up. Asking for Pluto’s moons frames Pluto and reveals its five moons.
 
 📊 Asking about **data** can display a bar or pie chart. Use the close button, D, or Escape to dismiss the chart.
 

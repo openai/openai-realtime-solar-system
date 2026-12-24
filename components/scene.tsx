@@ -4,6 +4,7 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import "./scene.css";
 import dynamic from "next/dynamic";
+import { focusJupiterMoon, moonView } from "@/lib/moon-view";
 import type { ChartData, SceneAction } from "@/lib/realtime-tools";
 
 const Chart = dynamic(() => import("@/components/charts/chart"), {
@@ -17,6 +18,7 @@ interface SceneProps {
 const Scene: React.FC<SceneProps> = ({ actions }) => {
   const [spline, setSpline] = useState<Application | null>(null);
   const currentCamera = useRef("main");
+  const shownMoons = useRef(new Set<string>());
   const [chart, setChart] = useState<ChartData>();
 
   useEffect(() => {
@@ -47,6 +49,7 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
   useEffect(() => {
     if (!spline || !actions.length) return;
     let cancelled = false;
+    let cancelCloseUp: (() => void) | undefined;
 
     function triggerAnimation(objectName: string) {
       try {
@@ -60,36 +63,39 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
     async function showMoons(moons: string[]) {
       for (const moon of moons) {
         if (cancelled) return;
+        // The scene creates a persistent copy each time this event fires.
+        if (shownMoons.current.has(moon)) continue;
         triggerAnimation(moon);
+        shownMoons.current.add(moon);
         // small delay to make the moons appear sequentially
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
 
-    function resetCamera() {
-      triggerAnimation("trigger_reset");
+    function restoreMainCamera() {
       if (currentCamera.current !== "main") {
         triggerAnimation("trigger_camera_main");
         currentCamera.current = "main";
       }
     }
 
+    const view = moonView(actions);
     for (const action of actions) {
       switch (action.name) {
         case "focus_planet":
+          if (action.planet === view?.planet) break;
+          restoreMainCamera();
           triggerAnimation(action.planet);
           break;
 
-        case "show_moons":
-          void showMoons(action.moons);
-          break;
-
         case "get_iss_position":
+          restoreMainCamera();
           triggerAnimation("ISS");
           break;
 
         case "reset_camera":
-          resetCamera();
+          triggerAnimation("trigger_reset");
+          restoreMainCamera();
           break;
 
         case "show_orbit":
@@ -98,7 +104,19 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
           break;
       }
     }
+    if (view) {
+      if (view.planet) {
+        restoreMainCamera();
+        // The native transition restores the correct lens as well as the position.
+        triggerAnimation(view.planet);
+        if (view.planet === "Jupiter" && view.moons.length === 1) {
+          cancelCloseUp = focusJupiterMoon(spline, view.moons[0]);
+        }
+      }
+      void showMoons(view.moons);
+    }
     return () => {
+      cancelCloseUp?.();
       cancelled = true;
     };
   }, [actions, spline]);
@@ -107,7 +125,10 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
     <div className="size-full relative scene-bg">
       <Spline
         scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
-        onLoad={setSpline}
+        onLoad={(app) => {
+          shownMoons.current.clear();
+          setSpline(app);
+        }}
       />
 
       {chart && <Chart chart={chart} onClose={() => setChart(undefined)} />}

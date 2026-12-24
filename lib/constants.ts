@@ -9,14 +9,8 @@ export const PLANETS = [
   "Pluto",
 ];
 
-export const MOONS = [
-  "Io",
-  "Europa",
-  "Ganymede",
-  "Callisto",
-  "Kerberos",
-  "Styx",
-  "Nix",
-  "Hydra",
-  "Charon",
-];
+export const JUPITER_MOONS = ["Io", "Europa", "Ganymede", "Callisto"];
+
+export const PLUTO_MOONS = ["Kerberos", "Styx", "Nix", "Hydra", "Charon"];
+
+export const MOONS = [...JUPITER_MOONS, ...PLUTO_MOONS];
