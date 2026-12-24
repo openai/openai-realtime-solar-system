@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { JUPITER_MOONS, PLUTO_MOONS } from "@/lib/constants";
 import type { SceneAction } from "@/lib/realtime-tools";
-import { chooseCamera, updateView } from "@/lib/scene-view";
+import { chooseCamera, moonSystem, updateView } from "@/lib/scene-view";
 
-const moons: SceneAction = { name: "show_moons", moons: ["Io", "Europa"] };
+const show = (...moons: string[]): SceneAction => ({
+  name: "show_moons",
+  moons,
+});
+const moons = show("Io", "Europa");
 const jupiter: SceneAction = { name: "focus_planet", planet: "Jupiter" };
 const earth: SceneAction = { name: "focus_planet", planet: "Earth" };
 const orbit: SceneAction = { name: "show_orbit" };
@@ -17,6 +22,30 @@ const chart: SceneAction = {
   },
 };
 
+test("a moon request frames its parent and mixed systems use orbit", () => {
+  assert.deepEqual(JUPITER_MOONS, ["Io", "Europa", "Ganymede", "Callisto"]);
+  assert.equal(moonSystem(JUPITER_MOONS), "Jupiter");
+  assert.equal(moonSystem(PLUTO_MOONS), "Pluto");
+  assert.equal(moonSystem(["Io", "Charon"]), undefined);
+  assert.equal(moonSystem([]), undefined);
+  assert.deepEqual(chooseCamera([show("Io", "Charon")]), orbit);
+  for (const system of [JUPITER_MOONS, PLUTO_MOONS])
+    assert.deepEqual(chooseCamera([show(...system)]), show(...system));
+});
+
+test("parallel moon calls coalesce in either parent order", () => {
+  const calls = [moons, show("Europa", "Ganymede", "Callisto")];
+  for (const actions of [
+    [jupiter, ...calls],
+    [...calls, jupiter],
+  ])
+    assert.deepEqual(chooseCamera(actions), show(...JUPITER_MOONS));
+  assert.deepEqual(
+    chooseCamera([moons, show("Europa", "Ganymede")]),
+    show("Io", "Europa", "Ganymede"),
+  );
+});
+
 test("reset, orbit and multi-planet views take priority regardless of call order", () => {
   for (const [first, second, expected] of [
     [moons, reset, reset],
@@ -29,13 +58,6 @@ test("reset, orbit and multi-planet views take priority regardless of call order
     assert.deepEqual(chooseCamera([first, second]), expected);
     assert.deepEqual(chooseCamera([second, first]), expected);
   }
-  assert.deepEqual(
-    chooseCamera([
-      moons,
-      { name: "show_moons", moons: ["Europa", "Ganymede"] },
-    ]),
-    { name: "show_moons", moons: ["Io", "Europa", "Ganymede"] },
-  );
 });
 
 test("charts retain pending camera work and get fresh legend state even on repeat", () => {
@@ -58,9 +80,7 @@ test("charts retain pending camera work and get fresh legend state even on repea
 test("Enter leaves queued and active main camera work intact", () => {
   for (const camera of [earth, moons]) {
     const view = updateView({ chartId: 0 }, [camera, chart]);
-    const after = updateView(view, "main_camera");
-    assert.equal(after.camera, view.camera);
-    assert.equal(after.chart, view.chart);
+    assert.equal(updateView(view, "main_camera"), view);
   }
 });
 

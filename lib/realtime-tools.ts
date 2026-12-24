@@ -183,9 +183,7 @@ export function createToolHandler(
     const actions = parsed.filter((action) => action !== undefined);
     const chart = actions.findLast((action) => action.name === "display_data");
     const requestedAt = navigation;
-    const needsPosition = actions.some(
-      (action) => action.name === "get_iss_position",
-    );
+    const needsPosition = actions.some((a) => a.name === "get_iss_position");
     // Commit a batch before acknowledging any of its calls. A cancelled
     // lookup must never leave a successful output for a discarded action.
     const position = needsPosition
@@ -193,15 +191,12 @@ export function createToolHandler(
       : undefined;
     if (signal.aborted) return;
 
-    const available =
-      needsPosition && !position
-        ? actions.filter((a) => a.name !== "get_iss_position")
-        : actions;
+    const available = actions.filter(
+      (a) => a.name !== "get_iss_position" || position,
+    );
     const camera =
       requestedAt === navigation ? chooseCamera(available) : undefined;
-    const selected: SceneAction[] = [];
-    if (camera) selected.push(camera);
-    if (chart) selected.push(chart);
+    const selected = [camera, chart].filter((a) => a !== undefined);
     if (selected.length) updateScene(selected);
 
     function result(action: SceneAction | undefined) {

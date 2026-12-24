@@ -31,11 +31,7 @@ const colors = [
 ];
 const axis = { ticks: { color: "#fff" }, grid: { color: "#ffffff26" } };
 
-export default function Chart({
-  chart: { title, chart, data },
-}: {
-  chart: ChartData;
-}) {
+export default function Chart({ title, chart, data }: ChartData) {
   const values = {
     labels: data.map((point) => point.label),
     datasets: [
@@ -46,28 +42,22 @@ export default function Chart({
     ],
   };
 
+  const Graph = chart === "pie" ? Pie : Bar;
+  const options =
+    chart === "pie"
+      ? { plugins: { legend: { labels: { color: "#fff" } } } }
+      : {
+          plugins: { legend: { display: false } },
+          scales: { x: axis, y: { ...axis, beginAtZero: true } },
+        };
+
   return (
     <div className="relative mt-2 h-60 min-h-24">
-      {chart === "pie" ? (
-        <Pie
-          aria-label={title}
-          data={values}
-          options={{
-            maintainAspectRatio: false,
-            plugins: { legend: { labels: { color: "#fff" } } },
-          }}
-        />
-      ) : (
-        <Bar
-          aria-label={title}
-          data={values}
-          options={{
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { x: axis, y: { ...axis, beginAtZero: true } },
-          }}
-        />
-      )}
+      <Graph
+        aria-label={title}
+        data={values}
+        options={{ maintainAspectRatio: false, ...options }}
+      />
     </div>
   );
 }

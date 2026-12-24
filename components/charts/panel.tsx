@@ -10,8 +10,7 @@ export default function ChartPanel({
   chart: ChartData;
   onClose: () => void;
 }) {
-  // A rejected lazy import is cached by React. Give each new chart a fresh
-  // attempt without requiring a reload that would disconnect the call.
+  // Retry failed lazy imports on the next chart without dropping the call.
   const [Chart] = useState(() =>
     lazy(() => import("@/components/charts/chart")),
   );
@@ -54,7 +53,7 @@ export default function ChartPanel({
           }
         >
           <Suspense fallback={<p role="status">Loading chart…</p>}>
-            <Chart chart={chart} />
+            <Chart {...chart} />
           </Suspense>
           <div className="sr-only">{values}</div>
         </ViewBoundary>

@@ -1,9 +1,14 @@
 import type { Application, SPEObject, SplineEvent } from "@splinetool/runtime";
 import { JUPITER_MOONS, PLANETS } from "@/lib/constants";
-import { moonView } from "@/lib/moon-view";
-import type { SceneView } from "@/lib/scene-view";
+import { moonSystem, type SceneView } from "@/lib/scene-view";
 
+// Spline leaves controls untyped. Keep the scene-specific surface here.
 type Scene = {
+  canvas: EventTarget;
+  emitEvent: Application["emitEvent"];
+  emitEventReverse: Application["emitEventReverse"];
+  addEventListener: Application["addEventListener"];
+  removeEventListener: Application["removeEventListener"];
   findObjectByName(name: string): Pick<SPEObject, "position"> | undefined;
   controls?: {
     orbitControls?: {
@@ -17,27 +22,16 @@ type Scene = {
   };
 };
 
-// Distances in the hosted scene at unit zoom. For each moon system leave
-// room for the nearest moon's depth and the full width of the labels at
-// the main camera's 44 degree vertical field of view.
+// Unit-zoom distances include moon depth and labels at the scene's 44° field of view.
 export function framingDistance(name: string, aspect: number) {
-  switch (name) {
-    case "Jupiter":
-      return Math.max(690, 115 + 830 / aspect);
-    case "Pluto":
-      return Math.max(93, 38 + 55 / aspect);
-    case "Venus":
-      return 180 * Math.max(1, 1 / aspect);
-    case "Uranus":
-      return 210 * Math.max(1, 1 / aspect);
-    default:
-      return 100 * Math.max(1, 0.45 / aspect);
-  }
+  if (name === "Jupiter") return Math.max(690, 115 + 830 / aspect);
+  if (name === "Pluto") return Math.max(93, 38 + 55 / aspect);
+  if (name === "Venus") return 180 * Math.max(1, 1 / aspect);
+  if (name === "Uranus") return 210 * Math.max(1, 1 / aspect);
+  return 100 * Math.max(1, 0.45 / aspect);
 }
 
-// The main camera has no usable states for Venus, Uranus or individual
-// Galilean moons. Its built-in planet states also crop moons on phones.
-export function frameObject(scene: Scene, name: string) {
+function frameObject(scene: Scene, name: string) {
   const local = scene.findObjectByName(name)?.position;
   const position = scene.findObjectByName("main camera")?.position;
   const parent = JUPITER_MOONS.includes(name) ? "Jupiter" : name;
@@ -54,7 +48,7 @@ export function frameObject(scene: Scene, name: string) {
   const angle = name === "Pluto" ? [-0.626, -0.022, 0.78] : [-0.86, 0.02, 0.5];
   let frame: number | undefined;
   const fit = () => {
-    if (frame !== undefined) cancelAnimationFrame(frame);
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
     const deadline = performance.now() + 15_000;
     let verifiedFrames = 0;
     const place = () => {
@@ -84,42 +78,32 @@ export function frameObject(scene: Scene, name: string) {
           verifiedFrames = 1;
         }
       }
-      if (performance.now() < deadline) frame = requestAnimationFrame(place);
+      if (performance.now() < deadline)
+        frame = window.requestAnimationFrame(place);
     };
-    frame = requestAnimationFrame(place);
+    frame = window.requestAnimationFrame(place);
   };
   fit();
   window.addEventListener("resize", fit);
   return () => {
-    if (frame !== undefined) cancelAnimationFrame(frame);
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
     window.removeEventListener("resize", fit);
   };
 }
 
-// State here belongs to a single loaded Spline application. The scene keeps
-// moon copies and camera switch states even when the user disconnects.
-export function createCameraController(
-  scene: Pick<
-    Application,
-    | "emitEvent"
-    | "emitEventReverse"
-    | "addEventListener"
-    | "removeEventListener"
-  > &
-    Scene & { canvas: EventTarget },
-  onNavigation: () => void,
-) {
+// Spline retains moon copies and camera switch states across calls.
+export function createCameraController(scene: Scene, onNavigation: () => void) {
   const shown = new Set<string>();
+  const emit = (name: string) => scene.emitEvent("mouseDown", name);
   let overhead = false;
   let reverse = false;
 
   function selectCamera(next: boolean) {
     if (overhead === next) return;
     const name = next ? "trigger_camera_high_level" : "trigger_camera_main";
-    // Each switch is a two-state Spline interaction. Replaying just the
-    // forward event after one round trip silently leaves the old camera on.
+    // Each switch toggles between two Spline states on successive trips.
     if (reverse) scene.emitEventReverse("mouseDown", name);
-    else scene.emitEvent("mouseDown", name);
+    else emit(name);
     overhead = next;
     if (!overhead) reverse = !reverse;
   }
@@ -127,63 +111,49 @@ export function createCameraController(
   function apply(camera: SceneView["camera"]) {
     let cancelFrame: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    function cancel() {
-      cancelFrame?.();
-      clearTimeout(timer);
-    }
-    function planet(name: string, clicked = false) {
-      if (name === "Venus" || name === "Uranus") {
-        cancelFrame = frameObject(scene, name);
-      } else if (!clicked) scene.emitEvent("mouseDown", name);
-    }
     function reveal(moons: string[]) {
       const moon = moons.shift();
       if (!moon) return;
-      scene.emitEvent("mouseDown", moon);
+      emit(moon);
       shown.add(moon);
       if (moons.length) timer = setTimeout(() => reveal(moons), 100);
     }
+    function planet(name: string, clicked = false) {
+      // Only these planets lack native camera states.
+      if (name === "Venus" || name === "Uranus")
+        cancelFrame = frameObject(scene, name);
+      else if (!clicked) emit(name);
+    }
 
     selectCamera(camera?.name === "show_orbit");
-    switch (camera?.name) {
-      case "reset_camera":
-        scene.emitEvent("mouseDown", "trigger_reset");
-        break;
-      case "focus_planet":
-        planet(camera.planet);
-        break;
-      case "get_iss_position":
-        scene.emitEvent("mouseDown", "ISS");
-        break;
-      case "show_moons": {
-        const system = moonView([camera])?.planet;
-        if (!system) break;
+    if (camera?.name === "reset_camera") emit("trigger_reset");
+    if (camera?.name === "get_iss_position") emit("ISS");
+    if (camera?.name === "focus_planet") planet(camera.planet);
+    if (camera?.name === "show_moons") {
+      const system = moonSystem(camera.moons);
+      if (system) {
         const single = system === "Jupiter" && camera.moons.length === 1;
-        if (!single) scene.emitEvent("mouseDown", system);
+        if (!single) emit(system);
         reveal(camera.moons.filter((name) => !shown.has(name)));
         cancelFrame = frameObject(scene, single ? camera.moons[0] : system);
-        break;
       }
     }
 
-    // Native clicks already run the scene's planet animation. Apply the
-    // missing states here and retire any earlier resize or reveal callbacks.
-    const onClick = ({ target: { name } }: SplineEvent) => {
-      if (!PLANETS.includes(name) && name !== "ISS") return;
-      cancel();
-      onNavigation();
-      selectCamera(false);
-      planet(name, true);
-    };
-    // Once the user takes control, a resize must not reapply the initial
-    // pose. Keep revealing any remaining moons while the user rotates.
+    // Manual rotation or zoom retires automatic fitting, but moons keep appearing.
     function takeControl() {
       cancelFrame?.();
       cancelFrame = undefined;
       onNavigation();
     }
     function onDrag(event: Event) {
-      if ((event as PointerEvent).buttons) takeControl();
+      if ("buttons" in event && event.buttons) takeControl();
+    }
+    function onClick({ target: { name } }: SplineEvent) {
+      if (!PLANETS.includes(name) && name !== "ISS") return;
+      takeControl();
+      clearTimeout(timer);
+      selectCamera(false);
+      planet(name, true);
     }
     scene.canvas.addEventListener("pointermove", onDrag);
     scene.canvas.addEventListener("wheel", takeControl);
@@ -192,7 +162,8 @@ export function createCameraController(
       scene.canvas.removeEventListener("pointermove", onDrag);
       scene.canvas.removeEventListener("wheel", takeControl);
       scene.removeEventListener("mouseDown", onClick);
-      cancel();
+      clearTimeout(timer);
+      cancelFrame?.();
     };
   }
   return { apply };
