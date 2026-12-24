@@ -35,7 +35,9 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
 
   // Tool calls handling
   useEffect(() => {
+    setDisplayComponent(null);
     if (!actions.length) return;
+    let cancelled = false;
 
     // Trigger animation in spline for a given object
     // The mouseDown events need to be set up in the spline scene
@@ -52,6 +54,7 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
     // Show moons in sequence
     async function showMoons(moons: string[]) {
       for (const moon of moons) {
+        if (cancelled) return;
         triggerAnimation(moon);
         // small delay to make the moons appear sequentially
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -67,7 +70,6 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
       }
     }
 
-    setDisplayComponent(null);
     for (const action of actions) {
       switch (action.name) {
         case "focus_planet":
@@ -96,6 +98,9 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
           break;
       }
     }
+    return () => {
+      cancelled = true;
+    };
   }, [actions]);
 
   return (

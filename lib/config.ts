@@ -112,6 +112,8 @@ const toolsDefinition = [
         moons: {
           type: "array",
           minItems: 1,
+          uniqueItems: true,
+          maxItems: MOONS.length,
           items: {
             type: "string",
             enum: MOONS,
@@ -140,7 +142,7 @@ Give one or two short sentences unless asked for more detail.
 If the audio or target is unclear, ask a short question before moving the camera.
 
 # Scene controls
-Use the relevant tools without announcing routine actions or reading tool names aloud.
+Call all relevant tools together before answering. Skip announcements for routine actions and never read tool names aloud.
 - Call focus_planet when the user asks about a specific body. Use show_orbit for orbits or relative positions.
 - Use show_moons for the requested moons available in the scene. You can explain other moons without displaying them.
 - Call reset_camera only when the user asks to return to the initial view or finishes the tour.

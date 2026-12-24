@@ -8,7 +8,7 @@ export type SceneAction =
   | { name: "get_iss_position" | "show_orbit" | "reset_camera" };
 
 export type ToolEvent =
-  | { type: "response.create" }
+  | { type: "response.create"; response: { tool_choice: "none" } }
   | {
       type: "conversation.item.create";
       item: { type: "function_call_output"; call_id: string; output: string };
@@ -27,8 +27,9 @@ function isCompletedCall(item: unknown): item is FunctionCall {
   const call = item as Partial<FunctionCall>;
   return (
     call.type === "function_call" &&
-    (!call.status || call.status === "completed") &&
+    (call.status === undefined || call.status === "completed") &&
     typeof call.call_id === "string" &&
+    call.call_id.trim().length > 0 &&
     typeof call.name === "string" &&
     typeof call.arguments === "string"
   );
@@ -40,7 +41,18 @@ function isAnswer(item: unknown) {
     typeof item === "object" &&
     "type" in item &&
     item.type === "message" &&
-    (!("phase" in item) || item.phase !== "commentary")
+    (!("status" in item) || item.status === "completed") &&
+    (!("role" in item) || item.role === "assistant") &&
+    (!("phase" in item) || item.phase == null || item.phase === "final_answer")
+  );
+}
+
+// Match the decimal values the charts can render, including scientific notation.
+function isDecimal(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) &&
+    Number.isFinite(Number(value))
   );
 }
 
@@ -55,6 +67,8 @@ function parseAction(name: string, raw: string): SceneAction | undefined {
       if (
         Array.isArray(args.moons) &&
         args.moons.length > 0 &&
+        args.moons.length <= MOONS.length &&
+        new Set(args.moons).size === args.moons.length &&
         args.moons.every((moon: string) => MOONS.includes(moon))
       ) {
         return { name, moons: args.moons };
@@ -64,14 +78,16 @@ function parseAction(name: string, raw: string): SceneAction | undefined {
       if (
         (args.chart === "bar" || args.chart === "pie") &&
         typeof args.title === "string" &&
+        args.title.trim() &&
+        (args.text === undefined || typeof args.text === "string") &&
         Array.isArray(args.data) &&
         args.data.length > 0 &&
         args.data.every(
           (point: { label: unknown; value: unknown }) =>
             typeof point?.label === "string" &&
-            typeof point.value === "string" &&
-            point.value.trim() &&
-            Number.isFinite(Number(point.value)),
+            point.label.trim() &&
+            isDecimal(point.value) &&
+            (args.chart !== "pie" || Number(point.value) >= 0),
         )
       ) {
         return { name, chart: args };
@@ -80,62 +96,113 @@ function parseAction(name: string, raw: string): SceneAction | undefined {
     case "get_iss_position":
     case "show_orbit":
     case "reset_camera":
-      return { name };
+      if (Object.keys(args).length === 0) return { name };
   }
 }
 
-async function getIssPosition(signal?: AbortSignal) {
-  const response = await fetch("/api/iss", { signal });
-  if (!response.ok) throw new Error("ISS lookup failed");
-  const position = await response.json();
-  if (position?.latitude == null || position.longitude == null) {
-    throw new Error("Missing ISS coordinates");
+function coordinate(value: unknown, limit: number) {
+  const number = isDecimal(value) ? Number(value) : value;
+  if (
+    typeof number !== "number" ||
+    !Number.isFinite(number) ||
+    Math.abs(number) > limit
+  ) {
+    throw new Error("Invalid ISS coordinates");
   }
-  return { latitude: position.latitude, longitude: position.longitude };
+  return number;
 }
 
-// One response can contain a spoken preamble, several calls and a final answer.
-export async function handleToolCalls(
-  response: { status: string; output: unknown[] },
+async function getIssPosition(signal: AbortSignal) {
+  // A timeout fails this lookup, while an interruption cancels the whole turn.
+  const request = new AbortController();
+  const abort = () => request.abort();
+  const timer = setTimeout(abort, 10_000);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    const response = await fetch("/api/iss", { signal: request.signal });
+    if (!response.ok) throw new Error("ISS lookup failed");
+    const position = await response.json();
+    return {
+      latitude: coordinate(position?.latitude, 90),
+      longitude: coordinate(position?.longitude, 180),
+    };
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
+  }
+}
+
+// Call IDs and pending lookups belong to a single WebRTC session.
+export function createToolHandler(
   updateScene: (actions: SceneAction[]) => void,
   send: (event: ToolEvent) => void,
-  signal?: AbortSignal,
 ) {
-  if (response.status !== "completed" || signal?.aborted) return;
-  const calls = response.output.filter(isCompletedCall);
-  if (!calls.length) return;
-
-  const actions: SceneAction[] = [];
-  for (const call of calls) {
-    let result: string;
-    try {
-      const action = parseAction(call.name, call.arguments);
-      if (!action) throw new Error("Invalid tool call");
-      result = JSON.stringify(
-        action.name === "get_iss_position"
-          ? { issPosition: await getIssPosition(signal) }
-          : { success: true },
-      );
-      actions.push(action);
-    } catch {
-      result = JSON.stringify({
-        error:
-          call.name === "get_iss_position"
-            ? "ISS position unavailable"
-            : "Invalid tool name or arguments",
-      });
-    }
-    if (signal?.aborted) return;
-    send({
-      type: "conversation.item.create",
-      item: {
-        type: "function_call_output",
-        call_id: call.call_id,
-        output: result,
-      },
-    });
+  const seen = new Set<string>();
+  let pending: AbortController | undefined;
+  function cancel() {
+    pending?.abort();
   }
 
-  if (actions.length) updateScene(actions);
-  if (!response.output.some(isAnswer)) send({ type: "response.create" });
+  async function handleResponse(response: {
+    status: string;
+    output: unknown[];
+  }) {
+    if (response.status !== "completed" || !Array.isArray(response.output))
+      return;
+    const calls = response.output
+      .filter(isCompletedCall)
+      .filter(({ call_id }) => {
+        if (seen.has(call_id)) return false;
+        seen.add(call_id);
+        return true;
+      });
+    if (!calls.length) return;
+    cancel();
+    pending = new AbortController();
+    const { signal } = pending;
+
+    const actions: SceneAction[] = [];
+    let position: ReturnType<typeof getIssPosition> | undefined;
+    for (const call of calls) {
+      let result: string;
+      try {
+        const action = parseAction(call.name, call.arguments);
+        if (!action) throw new Error("Invalid tool call");
+        if (action.name === "get_iss_position") {
+          // Multiple calls in one turn should report the same position.
+          const first = !position;
+          position ??= getIssPosition(signal);
+          result = JSON.stringify({ issPosition: await position });
+          if (first) actions.push(action);
+        } else {
+          result = JSON.stringify({ success: true });
+          actions.push(action);
+        }
+      } catch {
+        result = JSON.stringify({
+          error:
+            call.name === "get_iss_position"
+              ? "ISS position unavailable"
+              : "Invalid tool name or arguments",
+        });
+      }
+      if (signal.aborted) return;
+      send({
+        type: "conversation.item.create",
+        item: {
+          type: "function_call_output",
+          call_id: call.call_id,
+          output: result,
+        },
+      });
+    }
+
+    if (actions.length) updateScene(actions);
+    // The scene tools are independent. Ask for one spoken summary without
+    // allowing the follow-up itself to start another round of tool calls.
+    if (!response.output.some(isAnswer)) {
+      send({ type: "response.create", response: { tool_choice: "none" } });
+    }
+  }
+  return { handleResponse, cancel };
 }

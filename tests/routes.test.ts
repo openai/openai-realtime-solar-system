@@ -50,10 +50,12 @@ test("the session route exchanges the server key for a short-lived client secret
       type: "realtime",
       model: "gpt-realtime-2.1",
       reasoning: { effort: "low" },
+      parallel_tool_calls: true,
       audio: { output: { voice: "marin" } },
     },
   });
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual(await response.json(), secret);
 });
 
