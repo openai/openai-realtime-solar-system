@@ -1,25 +1,34 @@
-import { moonView } from "@/lib/moon-view";
+import { JUPITER_MOONS, PLUTO_MOONS } from "@/lib/constants";
 import type { ChartData, SceneAction } from "@/lib/realtime-tools";
 
 export type CameraAction = Exclude<SceneAction, { name: "display_data" }>;
 
-// A batch can have many independent tools, but only one visible camera.
-// An explicit exit wins. For comparisons use the overview, irrespective of order.
+export function moonSystem(moons: string[]) {
+  if (!moons.length) return;
+  if (moons.every((m) => JUPITER_MOONS.includes(m))) return "Jupiter";
+  if (moons.every((m) => PLUTO_MOONS.includes(m))) return "Pluto";
+}
+
+// Choose one view per turn, independent of the order of parallel calls.
 export function chooseCamera(actions: SceneAction[]): CameraAction | undefined {
   const reset = actions.find((a) => a.name === "reset_camera");
   if (reset) return reset;
-  const orbit = actions.find((a) => a.name === "show_orbit");
-  if (orbit) return orbit;
   const planets = actions.filter((a) => a.name === "focus_planet");
-  const moons = moonView(actions);
-  const targets = new Set(planets.map((a) => a.planet));
-  if (moons?.planet) targets.add(moons.planet);
-  if (targets.size > 1 || (moons && !moons.planet))
+  const names = actions.flatMap((a) =>
+    a.name === "show_moons" ? a.moons : [],
+  );
+  const moons = [...new Set(names)];
+  const target = moons.length ? moonSystem(moons) : planets[0]?.planet;
+  if (
+    actions.some((a) => a.name === "show_orbit") ||
+    (moons.length && !target) ||
+    planets.some((a) => a.planet !== target)
+  )
     return { name: "show_orbit" };
-  if (moons) return { name: "show_moons", moons: moons.moons };
+  if (moons.length) return { name: "show_moons", moons };
   // The station view already includes Earth.
   const iss = actions.find((a) => a.name === "get_iss_position");
-  if (iss && (!planets.length || planets[0].planet === "Earth")) return iss;
+  if (iss && (!target || target === "Earth")) return iss;
   return planets[0];
 }
 

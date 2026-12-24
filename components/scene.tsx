@@ -1,6 +1,5 @@
 import Spline from "@splinetool/react-spline";
-import type { Application } from "@splinetool/runtime";
-import { type Dispatch, useEffect, useMemo, useState } from "react";
+import { type Dispatch, useEffect, useState } from "react";
 import ViewBoundary from "@/components/view-boundary";
 import { createCameraController } from "@/lib/scene-camera";
 import type { SceneView, ViewUpdate } from "@/lib/scene-view";
@@ -12,28 +11,22 @@ interface CanvasProps {
 }
 
 function SolarCanvas({ camera, onNavigation }: CanvasProps) {
-  const [spline, setSpline] = useState<Application | null>(null);
-  const controller = useMemo(
-    () => spline && createCameraController(spline, onNavigation),
-    [spline, onNavigation],
-  );
+  const [controller, setController] =
+    useState<ReturnType<typeof createCameraController>>();
   useEffect(() => controller?.apply(camera), [camera, controller]);
 
   return (
-    <>
-      {!spline && (
-        <p
-          role="status"
-          className="absolute inset-x-0 top-1/2 text-center text-sm text-slate-200"
-        >
-          Loading solar system…
-        </p>
-      )}
-      <Spline
-        scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
-        onLoad={setSpline}
-      />
-    </>
+    <Spline
+      scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
+      onLoad={(app) => setController(createCameraController(app, onNavigation))}
+    >
+      <p
+        role="status"
+        className="absolute inset-x-0 top-1/2 text-center text-sm text-slate-200"
+      >
+        Loading solar system…
+      </p>
+    </Spline>
   );
 }
 
@@ -49,48 +42,25 @@ export default function Scene({
     const handleKey = (event: KeyboardEvent) => {
       const key = event.code === "NumpadEnter" ? "Enter" : event.code;
       if (!["KeyM", "Space", "Enter", "KeyD", "Escape"].includes(key)) return;
-      // Spline listens globally. Keep native button activation and camera
-      // shortcuts mutually exclusive, even when a button has keyboard focus.
+      // Spline also listens globally. Only one handler should act on each key.
       event.stopPropagation();
-      // A held Enter activates native buttons on each keydown, even after
-      // the first activation changes Mute to Unmute or Disconnect to Connect.
-      if (
-        key === "Enter" &&
-        event.repeat &&
-        event.target instanceof Element &&
-        event.target.closest("button")
-      ) {
-        event.preventDefault();
-        return;
-      }
+      const target = event.target instanceof Element ? event.target : null;
+      // Native Enter repeats could toggle Mute or Disconnect back on.
+      if (key === "Enter" && event.repeat && target?.closest("button"))
+        return event.preventDefault();
       if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing)
         return;
       if (
-        event.target instanceof Element &&
-        event.target.closest(
-          "button, a, input, textarea, select, [contenteditable]",
-        ) &&
-        key !== "Escape"
+        key !== "Escape" &&
+        target?.closest("button, a, input, textarea, select, [contenteditable]")
       )
         return;
       event.preventDefault();
       if (event.repeat) return;
-      switch (key) {
-        case "KeyM":
-          onNavigation();
-          dispatch("orbit_camera");
-          break;
-        case "Space":
-          onNavigation();
-          dispatch([{ name: "reset_camera" }]);
-          break;
-        case "Enter":
-          if (camera?.name === "show_orbit") onNavigation();
-          dispatch("main_camera");
-          break;
-        default:
-          dispatch("dismiss_chart");
-      }
+      if (key === "KeyD" || key === "Escape") return dispatch("dismiss_chart");
+      if (key !== "Enter" || camera?.name === "show_orbit") onNavigation();
+      if (key === "Space") dispatch([{ name: "reset_camera" }]);
+      else dispatch(key === "KeyM" ? "orbit_camera" : "main_camera");
     };
     window.addEventListener("keydown", handleKey, true);
     return () => window.removeEventListener("keydown", handleKey, true);
