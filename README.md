@@ -53,6 +53,8 @@ Click the Wi-Fi icon again to stop the session and reset the conversation.
 
 ## Development checks
 
+Use TypeScript and ES modules for application code, tests, and scripts. Keep the Tailwind plugin in `postcss.config.json` so both Turbopack and Webpack can load it.
+
 [GitHub Actions](.github/workflows/ci.yml) runs these checks on Node.js 22, 24, and 26 for pull requests and pushes to `main`. To run them locally after `npm ci`, use the following commands. The tests mock external requests, so you can run all checks without an OpenAI API key.
 
 ```bash
