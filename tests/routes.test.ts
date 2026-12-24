@@ -1,85 +1,140 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import { GET as getPosition } from "@/app/api/iss/route";
-import { GET as getSession } from "@/app/api/session/route";
-import { REALTIME_CLIENT_SECRETS_URL } from "@/lib/constants";
+import { POST as createCall } from "@/app/api/session/route";
+import { INSTRUCTIONS, TOOLS } from "@/lib/config";
 
-const originalKey = process.env.OPENAI_API_KEY;
+const originalEnv = process.env;
+const offer = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
+const answer = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\n";
 
+function sessionRequest(body = offer, headers = {}) {
+  return new Request("http://localhost/api/session", {
+    method: "POST",
+    body,
+    headers: { "content-type": "application/sdp", ...headers },
+  });
+}
+
+beforeEach(() => {
+  process.env = { ...originalEnv, OPENAI_API_KEY: "test-server-key" };
+  delete process.env.OPENAI_BASE_URL;
+});
 afterEach(() => {
-  if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
-  else process.env.OPENAI_API_KEY = originalKey;
+  process.env = originalEnv;
 });
 
-test("a missing OpenAI key fails before making a request", async (t) => {
-  delete process.env.OPENAI_API_KEY;
-  const request = t.mock.method(globalThis, "fetch", async () =>
+test("invalid offers and a missing key fail before calling OpenAI", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
     Response.error(),
   );
-
-  const response = await getSession();
-
-  assert.equal(request.mock.callCount(), 0);
+  for (const [request, status] of [
+    [sessionRequest(""), 400],
+    [sessionRequest("v=0\r\nm=video 9"), 400],
+    [sessionRequest(offer, { "content-type": "text/plain" }), 415],
+    [sessionRequest(offer, { "sec-fetch-site": "cross-site" }), 403],
+    [sessionRequest(offer + "a".repeat(65_536)), 413],
+  ] as const) {
+    assert.equal((await createCall(request)).status, status);
+  }
+  delete process.env.OPENAI_API_KEY;
+  const response = await createCall(sessionRequest());
   assert.equal(response.status, 500);
-  assert.deepEqual(await response.json(), {
-    error: "OPENAI_API_KEY is not configured",
-  });
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
-test("the session route exchanges the server key for a short-lived client secret", async (t) => {
-  process.env.OPENAI_API_KEY = "test-server-key";
-  const secret = { value: "test-client-secret", expires_at: 123456 };
-  const request = t.mock.method(globalThis, "fetch", async () =>
-    Response.json(secret),
+test("the SDK sends the offer and full session together and returns only SDP", async (t) => {
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(answer, {
+        headers: { "Content-Type": "application/sdp", "X-Private": "secret" },
+      }),
   );
-
-  const response = await getSession();
-
-  assert.equal(request.mock.callCount(), 1);
-  const [url, init] = request.mock.calls[0].arguments;
-  assert.equal(url, REALTIME_CLIENT_SECRETS_URL);
-  assert.equal(init?.method, "POST");
-  assert.equal(init?.cache, "no-store");
-  assert.equal(
-    new Headers(init?.headers).get("authorization"),
-    "Bearer test-server-key",
+  const response = await createCall(
+    sessionRequest(offer, { "sec-fetch-site": "same-origin" }),
   );
-  assert.deepEqual(JSON.parse(String(init?.body)), {
-    expires_after: { anchor: "created_at", seconds: 600 },
-    session: {
-      type: "realtime",
-      model: "gpt-realtime-2.1",
-      reasoning: { effort: "low" },
-      parallel_tool_calls: true,
-      audio: { output: { voice: "marin" } },
-    },
+  // The SDK probes FormData support with a local data URL.
+  const calls = fetch.mock.calls.filter(
+    ({ arguments: [url] }) => url !== "data:,",
+  );
+  assert.equal(calls.length, 1);
+  const [input, init] = calls[0].arguments;
+  assert.ok(input);
+  const request = new Request(input, init);
+  assert.equal(request.url, "https://api.openai.com/v1/realtime/calls");
+  assert.equal(request.method, "POST");
+  assert.equal(request.headers.get("authorization"), "Bearer test-server-key");
+  assert.equal(request.headers.get("accept"), "application/sdp");
+  const form = await request.formData();
+  assert.equal(form.get("sdp"), offer);
+  assert.deepEqual(JSON.parse(String(form.get("session"))), {
+    type: "realtime",
+    model: "gpt-realtime-2.1",
+    reasoning: { effort: "low" },
+    parallel_tool_calls: true,
+    audio: { output: { voice: "marin" } },
+    instructions: INSTRUCTIONS,
+    tools: TOOLS,
   });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  assert.deepEqual(await response.json(), secret);
+  assert.equal(response.headers.get("content-type"), "application/sdp");
+  assert.equal(response.headers.has("x-private"), false);
+  assert.equal(await response.text(), answer);
 });
 
-test("the session route forwards upstream errors", async (t) => {
-  process.env.OPENAI_API_KEY = "test-server-key";
-  const body = { error: { message: "Rate limited" } };
-  t.mock.method(globalThis, "fetch", async () =>
-    Response.json(body, { status: 429 }),
-  );
-
-  const response = await getSession();
-
-  assert.equal(response.status, 429);
-  assert.deepEqual(await response.json(), body);
+test("SDK errors are sanitized and call creation is never retried", async (t) => {
+  for (const status of [200, 401, 429, 503]) {
+    const fetch = t.mock.method(
+      globalThis,
+      "fetch",
+      async (url: RequestInfo | URL) =>
+        url === "data:,"
+          ? new Response()
+          : Response.json(
+              { error: { message: "sensitive upstream detail" } },
+              { status },
+            ),
+    );
+    const response = await createCall(sessionRequest());
+    assert.equal(response.status, status === 429 ? 429 : 502);
+    assert.doesNotMatch(await response.text(), /sensitive|test-server-key/);
+    assert.equal(
+      fetch.mock.calls.filter(({ arguments: [url] }) => url !== "data:,")
+        .length,
+      1,
+    );
+    fetch.mock.restore();
+  }
 });
 
-test("the ISS route returns only the coordinates", async (t) => {
-  const position = { latitude: "12.34", longitude: "-56.78" };
+const issRequest = () => new Request("http://localhost/api/iss");
+
+test("the ISS route returns only validated coordinates", async (t) => {
+  const position = { latitude: "12.34", longitude: "-56.78", extra: "ignore" };
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({ message: "success", iss_position: position }),
   );
-
-  const response = await getPosition();
-
+  const response = await getPosition(issRequest());
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), position);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), {
+    latitude: 12.34,
+    longitude: -56.78,
+  });
+});
+
+test("the ISS route rejects upstream failures, missing or invalid coordinates", async (t) => {
+  for (const data of [
+    Response.error(),
+    Response.json({}),
+    Response.json({ iss_position: { latitude: "invalid", longitude: "0" } }),
+    Response.json({ iss_position: { latitude: -90.001, longitude: 180 } }),
+  ]) {
+    const fetch = t.mock.method(globalThis, "fetch", async () => data);
+    assert.equal((await getPosition(issRequest())).status, 502);
+    fetch.mock.restore();
+  }
 });

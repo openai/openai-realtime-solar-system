@@ -3,51 +3,56 @@ import type { Application } from "@splinetool/runtime";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import "./scene.css";
-import { getComponent } from "@/lib/components-mapping";
-import type { SceneAction } from "@/lib/realtime-tools";
+import dynamic from "next/dynamic";
+import type { ChartData, SceneAction } from "@/lib/realtime-tools";
+
+const Chart = dynamic(() => import("@/components/charts/chart"), {
+  ssr: false,
+});
 
 interface SceneProps {
   actions: SceneAction[];
 }
 
 const Scene: React.FC<SceneProps> = ({ actions }) => {
-  const spline = useRef<Application | null>(null);
+  const [spline, setSpline] = useState<Application | null>(null);
   const currentCamera = useRef("main");
-  const [displayComponent, setDisplayComponent] =
-    useState<React.ReactNode | null>(null);
+  const [chart, setChart] = useState<ChartData>();
 
-  // Set the Spline scene on load
-  const onLoad = (splineApp: Application) => {
-    spline.current = splineApp;
-  };
-
-  // Keydown listener
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Reset UI when "d" key is pressed, to clear data without tool calls from the model
-      if (event.code === "d") {
-        setDisplayComponent(null);
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (
+        event.code === "KeyD" ||
+        event.key === "Escape" ||
+        event.code === "Space"
+      ) {
+        setChart(undefined);
       }
+      if (event.code === "KeyM") currentCamera.current = "high_level";
+      if (event.code === "Enter") currentCamera.current = "main";
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // Tool calls handling
   useEffect(() => {
-    setDisplayComponent(null);
-    if (!actions.length) return;
+    const display = actions.findLast(
+      (action) => action.name === "display_data",
+    );
+    setChart(display?.chart);
+  }, [actions]);
+
+  // Spline loads asynchronously. Apply the latest actions once the scene is ready.
+  useEffect(() => {
+    if (!spline || !actions.length) return;
     let cancelled = false;
 
-    // Trigger animation in spline for a given object
-    // The mouseDown events need to be set up in the spline scene
     function triggerAnimation(objectName: string) {
-      if (spline.current) {
-        try {
-          spline.current.emitEvent("mouseDown", objectName);
-        } catch (error) {
-          console.error("Failed to trigger animation:", error);
-        }
+      try {
+        spline?.emitEvent("mouseDown", objectName);
+      } catch (error) {
+        console.error("Failed to trigger animation:", error);
       }
     }
 
@@ -62,7 +67,6 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
     }
 
     function resetCamera() {
-      console.log("Resetting camera to initial position");
       triggerAnimation("trigger_reset");
       if (currentCamera.current !== "main") {
         triggerAnimation("trigger_camera_main");
@@ -74,10 +78,6 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
       switch (action.name) {
         case "focus_planet":
           triggerAnimation(action.planet);
-          break;
-
-        case "display_data":
-          setDisplayComponent(getComponent(action.chart));
           break;
 
         case "show_moons":
@@ -101,20 +101,16 @@ const Scene: React.FC<SceneProps> = ({ actions }) => {
     return () => {
       cancelled = true;
     };
-  }, [actions]);
+  }, [actions, spline]);
 
   return (
     <div className="size-full relative scene-bg">
       <Spline
         scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
-        onLoad={onLoad}
+        onLoad={setSpline}
       />
 
-      {displayComponent && (
-        <div className="absolute top-0 text-white right-16 h-full flex items-center justify-center">
-          {displayComponent}
-        </div>
-      )}
+      {chart && <Chart chart={chart} onClose={() => setChart(undefined)} />}
     </div>
   );
 };

@@ -1,8 +1,9 @@
-import { Mic, MicOff, Wifi } from "lucide-react";
+import { LoaderCircle, Mic, MicOff, Wifi } from "lucide-react";
 import type React from "react";
 
 interface ControlsProps {
   isConnected: boolean;
+  isConnecting: boolean;
   isListening: boolean;
   handleConnectClick: () => void;
   handleMicToggleClick: () => void;
@@ -10,6 +11,7 @@ interface ControlsProps {
 
 const Controls: React.FC<ControlsProps> = ({
   isConnected,
+  isConnecting,
   isListening,
   handleConnectClick,
   handleMicToggleClick,
@@ -18,15 +20,25 @@ const Controls: React.FC<ControlsProps> = ({
     <div className="absolute top-4 right-4 flex items-center z-10">
       <button
         type="button"
-        aria-label={isConnected ? "Disconnect" : "Connect"}
+        aria-label={
+          isConnecting
+            ? "Cancel connection"
+            : isConnected
+              ? "Disconnect"
+              : "Connect"
+        }
         className="flex bg-slate-800 p-2.5 items-center rounded-full mr-2 cursor-pointer"
         onClick={handleConnectClick}
       >
-        <Wifi
-          className={`h-6 w-6 ${
-            isConnected ? "text-green-500" : "text-red-500"
-          }`}
-        />
+        {isConnecting ? (
+          <LoaderCircle className="size-6 text-white motion-safe:animate-spin" />
+        ) : (
+          <Wifi
+            className={`h-6 w-6 ${
+              isConnected ? "text-green-500" : "text-red-500"
+            }`}
+          />
+        )}
       </button>
       <button
         type="button"

@@ -1,27 +1,6 @@
-export const PLANETS = [
-  "Sun",
-  "Mercury",
-  "Venus",
-  "Earth",
-  "Mars",
-  "Jupiter",
-  "Saturn",
-  "Uranus",
-  "Neptune",
-  "Pluto",
-];
+import { MOONS, PLANETS } from "@/lib/constants";
 
-export const MOONS = [
-  "Io",
-  "Europa",
-  "Ganymede",
-  "Callisto",
-  "Kerberos",
-  "Styx",
-  "Nix",
-  "Hydra",
-  "Charon",
-];
+export const MODEL = "gpt-realtime-2.1";
 
 const noArguments = {
   type: "object",
@@ -43,6 +22,7 @@ const toolsDefinition = [
         },
       },
       required: ["planet"],
+      additionalProperties: false,
     },
   },
   {
@@ -69,7 +49,8 @@ const toolsDefinition = [
         },
         data: {
           type: "array",
-          description: "Labeled data points in the same units.",
+          description:
+            "Use distinct labels and the same units. Pie values must be nonnegative and sum to a positive number.",
           minItems: 1,
           items: {
             type: "object",
@@ -90,6 +71,7 @@ const toolsDefinition = [
         },
       },
       required: ["chart", "title", "data"],
+      additionalProperties: false,
     },
   },
   {
@@ -121,6 +103,7 @@ const toolsDefinition = [
         },
       },
       required: ["moons"],
+      additionalProperties: false,
     },
   },
   {
@@ -131,7 +114,7 @@ const toolsDefinition = [
 ];
 
 export const TOOLS = toolsDefinition.map((tool) => ({
-  type: "function",
+  type: "function" as const,
   ...tool,
 }));
 
@@ -143,7 +126,7 @@ If the audio or target is unclear, ask a short question before moving the camera
 
 # Scene controls
 Call all relevant tools together before answering. Skip announcements for routine actions and never read tool names aloud.
-- Call focus_planet when the user asks about a specific body. Use show_orbit for orbits or relative positions.
+- Call focus_planet only for bodies listed in the tool. Explain Venus and Uranus without moving the camera. Use show_orbit for orbits or relative positions.
 - Use show_moons for the requested moons available in the scene. You can explain other moons without displaying them.
 - Call reset_camera only when the user asks to return to the initial view or finishes the tour.
 - For numerical comparisons or proportions, call display_data once, then explain the chart aloud. Use bars for comparisons and a pie for parts of a whole.
