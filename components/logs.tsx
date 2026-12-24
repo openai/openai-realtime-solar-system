@@ -26,7 +26,7 @@ const Logs: React.FC<LogsProps> = ({ messages }) => {
       </button>
       <div
         inert={!isConsoleOpen}
-        className={`fixed top-0 left-0 h-dvh w-full max-w-[350px] bg-slate-900 font-mono text-white transform ${
+        className={`fixed top-18 bottom-0 left-0 w-full max-w-[350px] rounded-tr-xl bg-slate-900 font-mono text-white transform ${
           isConsoleOpen ? "translate-x-0" : "-translate-x-full"
         } transition-transform duration-300 ease-in-out`}
       >

@@ -1,118 +1,119 @@
 import Spline from "@splinetool/react-spline";
 import type { Application } from "@splinetool/runtime";
-import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { type Dispatch, useEffect, useMemo, useState } from "react";
+import ViewBoundary from "@/components/view-boundary";
+import { createCameraController } from "@/lib/scene-camera";
+import type { SceneView, ViewUpdate } from "@/lib/scene-view";
 import "./scene.css";
-import dynamic from "next/dynamic";
-import type { ChartData, SceneAction } from "@/lib/realtime-tools";
 
-const Chart = dynamic(() => import("@/components/charts/chart"), {
-  ssr: false,
-});
-
-interface SceneProps {
-  actions: SceneAction[];
+interface CanvasProps {
+  camera: SceneView["camera"];
+  onNavigation: () => void;
 }
 
-const Scene: React.FC<SceneProps> = ({ actions }) => {
+function SolarCanvas({ camera, onNavigation }: CanvasProps) {
   const [spline, setSpline] = useState<Application | null>(null);
-  const currentCamera = useRef("main");
-  const [chart, setChart] = useState<ChartData>();
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
-      if (
-        event.code === "KeyD" ||
-        event.key === "Escape" ||
-        event.code === "Space"
-      ) {
-        setChart(undefined);
-      }
-      if (event.code === "KeyM") currentCamera.current = "high_level";
-      if (event.code === "Enter") currentCamera.current = "main";
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  useEffect(() => {
-    const display = actions.findLast(
-      (action) => action.name === "display_data",
-    );
-    setChart(display?.chart);
-  }, [actions]);
-
-  // Spline loads asynchronously. Apply the latest actions once the scene is ready.
-  useEffect(() => {
-    if (!spline || !actions.length) return;
-    let cancelled = false;
-
-    function triggerAnimation(objectName: string) {
-      try {
-        spline?.emitEvent("mouseDown", objectName);
-      } catch (error) {
-        console.error("Failed to trigger animation:", error);
-      }
-    }
-
-    // Show moons in sequence
-    async function showMoons(moons: string[]) {
-      for (const moon of moons) {
-        if (cancelled) return;
-        triggerAnimation(moon);
-        // small delay to make the moons appear sequentially
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-    }
-
-    function resetCamera() {
-      triggerAnimation("trigger_reset");
-      if (currentCamera.current !== "main") {
-        triggerAnimation("trigger_camera_main");
-        currentCamera.current = "main";
-      }
-    }
-
-    for (const action of actions) {
-      switch (action.name) {
-        case "focus_planet":
-          triggerAnimation(action.planet);
-          break;
-
-        case "show_moons":
-          void showMoons(action.moons);
-          break;
-
-        case "get_iss_position":
-          triggerAnimation("ISS");
-          break;
-
-        case "reset_camera":
-          resetCamera();
-          break;
-
-        case "show_orbit":
-          triggerAnimation("trigger_camera_high_level");
-          currentCamera.current = "high_level";
-          break;
-      }
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [actions, spline]);
+  const controller = useMemo(
+    () => spline && createCameraController(spline, onNavigation),
+    [spline, onNavigation],
+  );
+  useEffect(() => controller?.apply(camera), [camera, controller]);
 
   return (
-    <div className="size-full relative scene-bg">
+    <>
+      {!spline && (
+        <p
+          role="status"
+          className="absolute inset-x-0 top-1/2 text-center text-sm text-slate-200"
+        >
+          Loading solar system…
+        </p>
+      )}
       <Spline
         scene="https://prod.spline.design/yH4ADQUBzWTJ2ITk/scene.splinecode"
         onLoad={setSpline}
       />
+    </>
+  );
+}
 
-      {chart && <Chart chart={chart} onClose={() => setChart(undefined)} />}
+export default function Scene({
+  camera,
+  onNavigation,
+  dispatch,
+}: CanvasProps & {
+  dispatch: Dispatch<ViewUpdate>;
+}) {
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      const key = event.code === "NumpadEnter" ? "Enter" : event.code;
+      if (!["KeyM", "Space", "Enter", "KeyD", "Escape"].includes(key)) return;
+      // Spline listens globally. Keep native button activation and camera
+      // shortcuts mutually exclusive, even when a button has keyboard focus.
+      event.stopPropagation();
+      // A held Enter activates native buttons on each keydown, even after
+      // the first activation changes Mute to Unmute or Disconnect to Connect.
+      if (
+        key === "Enter" &&
+        event.repeat &&
+        event.target instanceof Element &&
+        event.target.closest("button")
+      ) {
+        event.preventDefault();
+        return;
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing)
+        return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          "button, a, input, textarea, select, [contenteditable]",
+        ) &&
+        key !== "Escape"
+      )
+        return;
+      event.preventDefault();
+      if (event.repeat) return;
+      switch (key) {
+        case "KeyM":
+          onNavigation();
+          dispatch("orbit_camera");
+          break;
+        case "Space":
+          onNavigation();
+          dispatch([{ name: "reset_camera" }]);
+          break;
+        case "Enter":
+          if (camera?.name === "show_orbit") onNavigation();
+          dispatch("main_camera");
+          break;
+        default:
+          dispatch("dismiss_chart");
+      }
+    };
+    window.addEventListener("keydown", handleKey, true);
+    return () => window.removeEventListener("keydown", handleKey, true);
+  }, [camera?.name, dispatch, onNavigation]);
+
+  return (
+    <div className="size-full relative scene-bg">
+      <ViewBoundary
+        key={retry}
+        fallback={
+          <div className="grid size-full place-items-center text-white">
+            <button
+              type="button"
+              className="rounded-xl bg-slate-800 p-4 cursor-pointer"
+              onClick={() => setRetry((v) => v + 1)}
+            >
+              Scene unavailable. Retry
+            </button>
+          </div>
+        }
+      >
+        <SolarCanvas camera={camera} onNavigation={onNavigation} />
+      </ViewBoundary>
     </div>
   );
-};
-
-export default Scene;
+}

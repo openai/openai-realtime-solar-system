@@ -166,3 +166,22 @@ test("simultaneous unmute requests acquire one microphone and allow retry after 
   assert.equal(s.getUserMedia.mock.callCount(), 3);
   assert.deepEqual(s.onMicrophone.mock.calls.at(-1)?.arguments, [true]);
 });
+
+test("capture can be muted before the data channel opens and stays muted on open", async (t) => {
+  const s = setup(t);
+  s.channel.readyState = "connecting";
+  s.setRemoteDescription.mock.mockImplementation(() => {});
+  await s.start();
+  assert.equal(s.onOpen.mock.callCount(), 0);
+  assert.deepEqual(s.onMicrophone.mock.calls[0].arguments, [true]);
+  await s.toggleMicrophone();
+  assert.equal(s.stop.mock.callCount(), 1);
+  s.channel.readyState = "open";
+  s.channel.onopen();
+  assert.deepEqual(
+    s.onMicrophone.mock.calls.map((c) => c.arguments),
+    [[true], [false]],
+  );
+  assert.equal(s.getUserMedia.mock.callCount(), 1);
+  assert.equal(s.onOpen.mock.callCount(), 1);
+});

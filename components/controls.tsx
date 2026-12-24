@@ -43,9 +43,9 @@ const Controls: React.FC<ControlsProps> = ({
       <button
         type="button"
         aria-label={isListening ? "Mute microphone" : "Unmute microphone"}
-        disabled={!isConnected}
+        disabled={!isConnected && !isListening}
         className={`flex bg-slate-800 p-2.5 items-center rounded-full ${
-          isConnected ? "cursor-pointer" : "cursor-not-allowed"
+          isConnected || isListening ? "cursor-pointer" : "cursor-not-allowed"
         }`}
         onClick={handleMicToggleClick}
       >
