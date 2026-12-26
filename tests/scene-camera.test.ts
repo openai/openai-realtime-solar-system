@@ -10,6 +10,8 @@ function controller() {
     ["main camera", camera],
     ["Jupiter group", { x: 590, y: 0, z: -870 }],
     ["Europa", { x: -280, y: 2, z: 165 }],
+    ["Venus", { x: 110, y: 4, z: -170 }],
+    ["Uranus", { x: -210, y: -8, z: 310 }],
   ]);
   const transitionState = { settled: false };
   const targets: number[][] = [];
@@ -102,6 +104,41 @@ test("close-ups wait for transitions, recover from drift and respect manual rota
   cancel();
   canvas.dispatchEvent(new Event("wheel"));
   assert.deepEqual(events, ["Io", "Europa", "navigate"]);
+});
+
+test("Venus and Uranus focus use the app camera without native camera states", (t) => {
+  const { apply, events, orbitControls, targets } = controller();
+  let next: FrameRequestCallback | undefined;
+  const browser = Object.assign(new EventTarget(), {
+    innerWidth: 800,
+    innerHeight: 600,
+    requestAnimationFrame(fn: FrameRequestCallback) {
+      next = fn;
+      return 1;
+    },
+    cancelAnimationFrame() {
+      next = undefined;
+    },
+  });
+  Object.defineProperty(globalThis, "window", {
+    value: browser,
+    configurable: true,
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "window");
+  });
+  orbitControls.object.transitionState.settled = true;
+  for (const planet of ["Venus", "Uranus"] as const) {
+    const cancel = apply({ name: "focus_planet", planet });
+    assert.ok(next, `Expected app-controlled focus for ${planet}`);
+    next(performance.now());
+    cancel();
+  }
+  assert.deepEqual(targets, [
+    [110, 4, -170],
+    [-210, -8, 310],
+  ]);
+  assert.deepEqual(events, []);
 });
 
 test("every orbit trip restores the main camera before changing its subject", () => {
